@@ -48,9 +48,10 @@ Notes for Claude Code (and other coding agents) working in this fork of
   `lab-run --new --spare --gpus 1 --cpus 24 --mem 110G`. One GPU's guaranteed share is
   14 CPU threads, so 24 CPUs needs `--spare` (preemptible).
 - `lab-run` passes the login session's environment variables into the job (lab guide,
-  "Interactive Job"). Options go before the command and are never abbreviated (`--gpus`, not
-  `--gpu`). Whether `lab-run` accepts a `--` separator before the command is not confirmed;
-  check `lab-run --help` before relying on it.
+  "Interactive Job"). Options are never abbreviated (`--gpus`, not `--gpu`). Write commands as
+  the user does, with `--` between the `lab-run` options and the command, e.g.
+  `lab-run --new --gpus 1 -- bash scripts/run_qwen38_partnr.sh ...` or
+  `lab-run --new --gpus 1 -- env VAR=value .venv/bin/python -m ...`.
 - `outputs/` is git-ignored and so not in the nightly code backup. Results worth keeping are
   copied to `~/ckpt/<run name>/`.
 
