@@ -33,8 +33,9 @@ Notes for Claude Code (and other coding agents) working in this fork of
 
 ## Lab server
 
-- The user runs experiments on the lab cluster (`ssh iiscluster`). The repo is expected at
-  `~/work/partnr-planner` (confirm with the user). The PARTNR environment is the repo's `.venv`;
+- The user runs experiments on the lab cluster (`ssh iiscluster`). The repo is checked out at
+  `~/work/partnr-research` (seen in the user's test output, 2026-11-29). The PARTNR environment
+  is the repo's `.venv` (Python 3.9);
   the vLLM environment is `~/work/llm-serving/.venv-qwen35`. Do not suggest conda: the lab
   forbids conda installs and conda environments on the servers.
 - GPUs are only visible inside Slurm jobs, started with `lab-run` (`lab-run --new ...` for a
