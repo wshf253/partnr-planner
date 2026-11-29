@@ -43,7 +43,7 @@ Notes for Claude Code (and other coding agents) working in this fork of
 - habitat-sim needs a GPU (EGL), so every job in this repo, including tests and heuristic or
   mock runs, uses at least `--gpus 1`. There are no `--gpus 0` jobs here. (To confirm once on
   the server that a `--gpus 0` job cannot create the habitat-sim context, then note it here.)
-- LLM jobs go through `scripts/run_qwen38_partnr.sh` (plan W1, not written yet). When other GPU
+- LLM jobs go through `scripts/run_qwen38_partnr.sh` (below). When other GPU
   jobs run at the same time (the coop runs), use
   `lab-run --new --spare --gpus 1 --cpus 24 --mem 110G`. One GPU's guaranteed share is
   14 CPU threads, so 24 CPUs needs `--spare` (preemptible).
@@ -64,8 +64,21 @@ not vendor a modified copy into this repo.
 ## Tests
 
 - Simulator-free tests run anywhere:
-  `python -m pytest habitat_llm/tests/test_run_accounting.py` (its aggregation test is skipped
-  outside the PARTNR environment) and `python -m unittest table_partner.test_scenario`.
+  `python -m pytest habitat_llm/tests/test_run_accounting.py habitat_llm/tests/test_check_backend.py`
+  and `python -m unittest table_partner.test_scenario`. The coop tests need the
+  Collab-Overcooked checkout (`COOP_REPO`, default `~/work/collab-overcooked`) and are skipped
+  without it; they talk only to a local fake server (`habitat_llm/tests/coop_test_utils.py`).
+  The aggregation test of `test_run_accounting.py` is skipped outside the PARTNR environment.
+- The rest of `habitat_llm/tests` needs the `hssd-partnr-ci` data and a GPU, so it runs on the
+  lab server under `lab-run --new --gpus 1`.
+
+## Serving script (plan W1)
+
+`scripts/run_qwen38_partnr.sh <baseline config> hydra.run.dir=<dir> [overrides]` is the port of
+coop's `run_qwen38_days.sh`: same variables and defaults except `GPU_MEM` (0.75, or 0.85 with
+`SPLIT_GPU=1`) and `MAX_NUM_SEQS` (8, at least `num_proc`). It writes `vllm.log`, the thinking
+check (`habitat_llm/llm/check_backend.py`, coop's `CANDIDATES` with a ReAct probe) and
+`planner.log` to `<run dir>/serve_<time>_<job>_<pid>/`.
 
 ## Run accounting keys (plan W4)
 
@@ -80,8 +93,6 @@ not vendor a modified copy into this repo.
 
 On a baseline config that does not define them, set them with `++evaluation.count_failures=True`
 (Hydra struct configs reject plain overrides of unknown keys).
-- The rest of `habitat_llm/tests` needs the `hssd-partnr-ci` data and a GPU, so it runs on the
-  lab server under `lab-run --new --gpus 1`.
 
 ## Replies to the user
 
