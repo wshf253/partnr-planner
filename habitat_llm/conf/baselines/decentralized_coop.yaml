@@ -1,0 +1,57 @@
+# @package _global_
+# Decentralized PARTNR episodes with the coop backend layer (docs/PARTNR_LABRUN_PLAN.md, W3).
+# agent_0 (Spot robot) is the ego, agent_1 (humanoid) the LLM partner; no communication.
+# Same planners, prompts and tools as decentralized_zero_shot_react_summary, with the LLMs
+# replaced by the coop backend adapter (coop_ego / coop_partner) and without grammar-constrained
+# generation, which the adapter does not support.
+#
+#   bash scripts/run_qwen38_partnr.sh baselines/decentralized_coop '++episode_indices=[0]' \
+#       hydra.run.dir=outputs/partnr_smoke_qwen38
+#
+# An API ego (replace the whole backend spec; a plain or ++ override would merge into it):
+#   '~evaluation.agents.agent_0.planner.plan_config.llm.backend' \
+#   '+evaluation.agents.agent_0.planner.plan_config.llm.backend={ref: astra, json_mode: false}'
+
+defaults:
+  - /examples/planner_multi_agent_demo_config
+  - override /evaluation: decentralized_evaluation_runner_multi_agent
+  - override /planner@evaluation.agents.agent_0.planner: llm_zero_shot_react_planner
+  - override /instruct@evaluation.agents.agent_0.planner.plan_config.instruct: zero_shot_prompt
+  - override /agent@evaluation.agents.agent_0.config: oracle_rearrange_agent_motortoolsonly
+  - override /planner@evaluation.agents.agent_1.planner: llm_zero_shot_react_planner
+  - override /instruct@evaluation.agents.agent_1.planner.plan_config.instruct: zero_shot_prompt
+  - override /agent@evaluation.agents.agent_1.config: oracle_rearrange_object_states_agent_motortoolsonly
+  - override /llm@evaluation.agents.agent_0.planner.plan_config.llm: coop_ego
+  - override /llm@evaluation.agents.agent_1.planner.plan_config.llm: coop_partner
+  - _self_
+
+# Open point for SJ (plan section 13): True is the PARTNR default (only the robot's world graph
+# gets the human's action results).
+agent_asymmetry: True
+world_model:
+  partial_obs: True
+
+evaluation:
+  save_video: False
+  log_detailed_traces: True
+  # Failed episodes stay in the results with their cause (plan W4).
+  count_failures: True
+  # run_info.json in hydra.run.dir; a resume with different code is refused (plan W4).
+  write_run_info: True
+  agents:
+    agent_0:
+      planner:
+        plan_config:
+          constrained_generation: False
+          objects_response: True
+          replanning_threshold: 50
+    agent_1:
+      planner:
+        plan_config:
+          constrained_generation: False
+          objects_response: True
+          replanning_threshold: 50
+
+habitat:
+  dataset:
+    data_path: data/datasets/partnr_episodes/v0_0/val_mini.json.gz
