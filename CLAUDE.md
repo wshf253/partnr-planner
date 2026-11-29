@@ -64,7 +64,7 @@ not vendor a modified copy into this repo.
 ## Tests
 
 - Simulator-free tests run anywhere:
-  `python -m pytest habitat_llm/tests/test_run_accounting.py habitat_llm/tests/test_check_backend.py`
+  `python -m pytest habitat_llm/tests/test_run_accounting.py habitat_llm/tests/test_check_backend.py habitat_llm/tests/test_coop_backend.py`
   and `python -m unittest table_partner.test_scenario`. The coop tests need the
   Collab-Overcooked checkout (`COOP_REPO`, default `~/work/collab-overcooked`) and are skipped
   without it; they talk only to a local fake server (`habitat_llm/tests/coop_test_utils.py`).
@@ -93,6 +93,20 @@ adapter's cut is the only mechanism and `chars_after_stop` in the call log shows
 Python 3.9 (the PARTNR environment) imports `coop.llm`; its read timeouts raise
 `socket.timeout`, which older `coop.llm` let through, so the adapter also maps `OSError` to
 `LLMCallFailed`.
+
+An API backend replaces the whole `backend` spec with two overrides,
+`'~evaluation.agents.agent_0.planner.plan_config.llm.backend'` and
+`'+evaluation.agents.agent_0.planner.plan_config.llm.backend={ref: astra, json_mode: false}'`.
+The plan's single override (`...llm.backend='{ref: astra, json_mode: false}'`) does not work: Hydra
+refuses the unknown key `ref`, and with `++` it merges into the local-server spec, which would
+put `type: openai_compat` on top of the registry entry; the adapter refuses that merged spec.
+
+## Baseline config (plan W3)
+
+`baselines/decentralized_coop`: the defaults of `decentralized_zero_shot_react_summary` with
+`coop_ego` / `coop_partner` as the two LLMs, `constrained_generation: False` and no
+`inference_mode`, `count_failures` and `write_run_info` on, `val_mini` by default.
+`habitat_llm/tests/test_decentralized_coop_config.py` checks the composition (PARTNR environment).
 
 ## Run accounting keys (plan W4)
 

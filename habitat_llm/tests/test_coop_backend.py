@@ -243,6 +243,13 @@ def test_grammar_and_non_text_prompts_are_rejected(endpoint):
     assert server.requests == []
 
 
+def test_registry_ref_merged_into_the_local_spec_is_refused():
+    # What a Hydra '++...backend={ref: astra}' override produces: a merge, not a replacement.
+    merged = load_conf("ego", backend={"ref": "astra", "json_mode": False}, call_log_dir=None)
+    with pytest.raises(ValueError, match="Replace the whole spec"):
+        CoopBackendLLM(merged)
+
+
 def test_missing_coop_names_coop_repo(monkeypatch):
     monkeypatch.setitem(sys.modules, "coop", None)
     with pytest.raises(ImportError, match="COOP_REPO"):

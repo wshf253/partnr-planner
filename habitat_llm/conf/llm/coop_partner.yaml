@@ -1,8 +1,10 @@
 # PARTNR planner LLM through Collab-Overcooked's backend layer (coop.llm), plan W2.
 # The partner: agent_1. Needs $COOP_REPO/src on PYTHONPATH (scripts/run_qwen38_partnr.sh).
 # Keys are never written here: api_key_env names the variable that holds the key.
-# An API backend instead of the local server, for example:
-#   evaluation.agents.agent_1.planner.plan_config.llm.backend='{ref: astra, json_mode: false}'
+# An API backend instead of the local server: replace the whole spec (a plain or ++ override
+# merges into the dict below, which the adapter refuses), for example:
+#   '~evaluation.agents.agent_1.planner.plan_config.llm.backend' \
+#   '+evaluation.agents.agent_1.planner.plan_config.llm.backend={ref: astra, json_mode: false}'
 llm:
   _target_: habitat_llm.llm.coop_backend.CoopBackendLLM
   _partial_: True

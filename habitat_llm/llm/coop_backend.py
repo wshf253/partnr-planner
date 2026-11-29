@@ -107,6 +107,14 @@ class CoopBackendLLM(BaseLLM):
         uid = conf.get("agent_uid", None)
         self.agent_uid = None if uid is None else int(uid)
         self.spec = _plain(conf.backend)
+        if isinstance(self.spec, dict) and "ref" in self.spec and self.spec.get("type") == "openai_compat":
+            # A Hydra override merges into the local-server spec instead of replacing it, and
+            # coop.llm would then apply openai_compat on top of the registry entry.
+            raise ValueError(
+                f"backend for the {self.role} has ref={self.spec['ref']!r} merged into the local "
+                "server spec. Replace the whole spec: '~<path>.llm.backend' '+<path>.llm.backend="
+                "{ref: NAME, json_mode: false}'."
+            )
         self.backend = coop_llm.build_backend(self.spec, name=self.role)
         self.system_message = str(conf.get("system_message", "") or "")
         self.max_tokens = int(conf.get("max_tokens", 1024))
