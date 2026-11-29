@@ -1,0 +1,41 @@
+# PARTNR planner LLM through Collab-Overcooked's backend layer (coop.llm), plan W2.
+# The ego: agent_0. Needs $COOP_REPO/src on PYTHONPATH (scripts/run_qwen38_partnr.sh).
+# Keys are never written here: api_key_env names the variable that holds the key.
+# An API backend instead of the local server, for example:
+#   evaluation.agents.agent_0.planner.plan_config.llm.backend='{ref: astra, json_mode: false}'
+llm:
+  _target_: habitat_llm.llm.coop_backend.CoopBackendLLM
+  _partial_: True
+
+role: ego
+agent_uid: 0
+
+backend:
+  type: openai_compat
+  base_url_env: ICRL_LLM_BASE_URL
+  model_env: ICRL_LLM_MODEL
+  api_key_env: ICRL_LLM_API_KEY
+  chat_template_kwargs_env: COOP_CHAT_TEMPLATE_KWARGS
+  json_mode: false
+  params:
+    temperature: 0
+    top_p: 1
+
+max_tokens: 1024
+# One JSON line per call (tokens, latency, finish reason, cost, retries, error kind).
+call_log_dir: ${hydra:runtime.output_dir}/llm_calls
+
+system_message: >-
+  You are an expert at task planning.
+  Follow the action format specified in the prompt exactly.
+  Continue the planning transcript with the next planning step only.
+  Do not repeat previous steps or wrap your answer in Markdown code fences.
+
+system_tag: ""
+user_tag: ""
+assistant_tag: ""
+eot_tag: ""
+keep_message_history: False
+verbose: False
+
+generation_params: {}

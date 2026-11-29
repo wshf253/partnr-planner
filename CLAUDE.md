@@ -80,6 +80,20 @@ coop's `run_qwen38_days.sh`: same variables and defaults except `GPU_MEM` (0.75,
 check (`habitat_llm/llm/check_backend.py`, coop's `CANDIDATES` with a ReAct probe) and
 `planner.log` to `<run dir>/serve_<time>_<job>_<pid>/`.
 
+## Backend adapter (plan W2)
+
+`habitat_llm/llm/coop_backend.py` (`CoopBackendLLM`) with `conf/llm/coop_ego.yaml` (agent 0,
+`ICRL_LLM_*`) and `conf/llm/coop_partner.yaml` (agent 1, `ICRL_PARTNER_*`): the transcript goes
+through `coop.llm.build_backend`, the reply is cut at the stop word, failures raise
+`LLMCallFailed(kind)`, and every call is a line in `<run dir>/llm_calls/agent_<uid>.jsonl`.
+`planner_demo` reports the episode with `set_episode` for the per-call seeds. The stop word is
+sent to the server only when `coop.llm`'s `Backend.chat` has a `stop` argument
+(Collab-Overcooked commit "Add an optional stop argument to Backend.chat"); otherwise the
+adapter's cut is the only mechanism and `chars_after_stop` in the call log shows the waste.
+Python 3.9 (the PARTNR environment) imports `coop.llm`; its read timeouts raise
+`socket.timeout`, which older `coop.llm` let through, so the adapter also maps `OSError` to
+`LLMCallFailed`.
+
 ## Run accounting keys (plan W4)
 
 `planner_demo` reads two optional keys, both off by default (old behaviour):

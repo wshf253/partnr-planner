@@ -59,6 +59,8 @@ from habitat_llm.examples.run_accounting import (
     write_or_check_run_info,
 )
 
+from habitat_llm.llm.coop_backend import set_episode as set_llm_episode
+
 REPO_DIR = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )
@@ -473,6 +475,8 @@ def run_planner(config, dataset: CollaborationDatasetV0 = None, conn=None):
                 # Get instruction
                 instruction = env_interface.env.env.env._env.current_episode.instruction
                 print("\n\nEpisode", episode_id)
+                # Per-call seeds and call logs of the coop backend adapter.
+                set_llm_episode(episode_id, run_id)
 
                 if count_failures:
                     # Failed episodes stay in the results with their cause.
