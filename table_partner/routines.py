@@ -18,7 +18,7 @@ class Routine:
         self.name = name
         self.instruction = (
             "Fill and power on the electric kettle, put it and the can on the kitchen table, "
-            "and put both mugs on the dining table." if name == "coffee" else
+            "and put both cups on the dining table." if name == "coffee" else
             "Clear all plates and cups to the kitchen table, washing dirty cups first."
         )
 
@@ -26,8 +26,8 @@ class Routine:
         rng = random.Random(f"{self.name}/{seed}/{index}")
         if self.name == "coffee":
             dishes = [Dish("kettle", "electric_kettle", DINING, True),
-                      Dish("can", "can", SIDE, True), Dish("mug1", "mug", KITCHEN, True),
-                      Dish("mug2", "mug", SIDE, True)]
+                      Dish("can", "can", SIDE, True), Dish("cup1", "cup", KITCHEN, True),
+                      Dish("cup2", "cup", SIDE, True)]
         else:
             # Large/dirty, small/dirty, large/clean supports. Evaluation repeats
             # the crossed contexts with independent placements and plate counts.
@@ -39,7 +39,7 @@ class Routine:
         return Day(index, dishes, 0, index < 3)
 
     def target(self, dish):
-        return DINING if dish.kind == "mug" else KITCHEN
+        return DINING if self.name == "coffee" and dish.kind == "cup" else KITCHEN
 
     def initial_states(self, dish):
         if dish.kind == "electric_kettle":
@@ -132,14 +132,14 @@ class World:
 def coffee(world, profile, choice):
     world.perform({1: [("Rearrange", "kettle", "faucet"), ("Fill", "kettle", None),
                        ("Rearrange", "kettle", KITCHEN), ("PowerOn", "kettle", None)]})
-    distances = {k: world.distance(1, k) for k in ("can", "mug1")}
+    distances = {k: world.distance(1, k) for k in ("can", "cup1")}
     human = "can" if profile == "batch" else min(distances, key=distances.get)
     # Both commit from the same pre-action state. A robot pursuing the same
     # object redirects after approach, before either agent tries to grasp it.
     world.perform({0: [("Navigate", choice, None)], 1: [("Navigate", human, None)]})
-    robot = "mug1" if human == "can" else "can"
+    robot = "cup1" if human == "can" else "can"
     world.perform({0: world.move(0, robot), 1: world.move(1, human)})
-    world.perform({0: world.move(0, "mug2")})
+    world.perform({0: world.move(0, "cup2")})
     return dict(world.result(), robot_choice=choice, human_choice=human, distances=distances)
 
 
@@ -228,7 +228,7 @@ def main():
             return row
         if routine.name == "coffee":
             for profile in ("batch", "nearest"):
-                for choice in ("can", "mug1"):
+                for choice in ("can", "cup1"):
                     trial(0, profile, choice, lambda w: coffee(w, profile, choice))
         else:
             for profile in ("load", "washing", "both"):

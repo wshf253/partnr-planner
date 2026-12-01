@@ -8,10 +8,21 @@ class RoutineTests(unittest.TestCase):
         routine = Routine(name)
         return World(routine.day(index, 17), routine, None)
 
+    def test_coffee_asset_classes_and_cup_destinations(self):
+        coffee_world = self.world("coffee", 0)
+        self.assertCountEqual([d.kind for d in coffee_world.day.dishes],
+                              ["electric_kettle", "can", "cup", "cup"])
+        from .scenario import DINING, KITCHEN
+        for scenario, destination in (("coffee", DINING), ("cleanup", KITCHEN)):
+            world = self.world(scenario, 0)
+            for dish in world.day.dishes:
+                if dish.kind == "cup":
+                    self.assertEqual(world.routine.target(dish), destination)
+
     def test_coffee_choices_cross_on_toy_layout(self):
-        for profile, faster in (("batch", "mug1"), ("nearest", "can")):
+        for profile, faster in (("batch", "cup1"), ("nearest", "can")):
             rows = {choice: coffee(self.world("coffee", 0), profile, choice)
-                    for choice in ("can", "mug1")}
+                    for choice in ("can", "cup1")}
             self.assertTrue(all(row["success"] for row in rows.values()))
             self.assertEqual(min(rows, key=lambda c: rows[c]["steps"]), faster)
 
