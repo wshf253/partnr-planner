@@ -8,7 +8,7 @@ import random
 from .scenario import Day, Dish, DINING, KITCHEN, SCENE, make_day
 
 
-def generate(path, days, seed):
+def generate(path, days, seed, day_factory=make_day, protocol=None):
     import numpy as np
     from dataset_generation.benchmark_generation.generate_episodes import (
         default_gen_config, default_metadata_dict, generate_episode,
@@ -24,7 +24,7 @@ def generate(path, days, seed):
     generator = initialize_generator(dict(default_gen_config), default_metadata_dict)
     episodes = []
     for index in range(days):
-        day = make_day(index, seed)
+        day = day_factory(index, seed)
         proposal = dict(
             scene_id=SCENE, episode_id=str(index),
             instruction="Set all plates and clean cups on the dining table, washing dirty cups first. "
@@ -32,6 +32,10 @@ def generate(path, days, seed):
             initial_state=[dict(number=1, object_classes=[d.kind], furniture_names=[d.location],
                                 object_states={"is_clean": d.clean}) for d in day.dishes],
         )
+        if protocol:
+            proposal["instruction"] = protocol.instruction
+            for item, dish in zip(proposal["initial_state"], day.dishes):
+                item["object_states"] = protocol.initial_states(dish)
         for _ in range(5):
             ep, details = generate_episode(generator, proposal)
             if ep is not None:
@@ -47,6 +51,19 @@ def generate(path, days, seed):
         ep.episode_id = str(index)
         ep.instruction = proposal["instruction"]
         ep.info["table_partner"] = dict(day=asdict(day), objects=handles, tables=tables)
+        if protocol:
+            ep.info["table_partner"]["protocol"] = protocol.name
+            goals = []
+            for d in day.dishes:
+                obj = {"object_handles": [handles[d.name]]}
+                goals.append(EvaluationProposition("is_on_top", dict(
+                    **obj, receptacle_handles=[tables[protocol.target(d)]])))
+                for state in protocol.goal_states(d):
+                    goals.append(EvaluationProposition(state, obj.copy()))
+            ep.evaluation_propositions = goals
+            ep.evaluation_constraints = [TerminalSatisfactionConstraint(list(range(len(goals))))]
+            episodes.append(ep)
+            continue
         # Use a separate predicate per object, including dishes already at either table.
         # The runner independently checks the whole table at the meal boundary.
         ep.evaluation_propositions = [
@@ -162,6 +179,11 @@ class HabitatSession:
                               ("Clean", name, None)])
             queue.append(("Rearrange", f"{name},on,{dest},none,none", None))
             queues[agent] = queue
+        self.run_queues(queues)
+        for dish in jobs.values():
+            self.check_placement(dish, target, True)
+
+    def run_queues(self, queues):
         # Each agent advances its own skill queue when that skill returns.
         # The other agent may still be navigating.
         for _ in range(6000):
@@ -184,8 +206,6 @@ class HabitatSession:
                 raise RuntimeError("PARTNR skills returned no action and no response")
         else:
             raise RuntimeError("Concurrent assignment exceeded its skill budget")
-        for dish in jobs.values():
-            self.check_placement(dish, target, True)
 
     def verify_ready(self, day):
         for dish in day.dishes:

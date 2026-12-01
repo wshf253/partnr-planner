@@ -16,11 +16,11 @@ PROMPT = (
 )
 
 
-def choose_qwen(observation):
+def choose_qwen(observation, prompt=PROMPT, choices=("join", "separate")):
     root = (os.getenv("QWEN_BASE_URL") or os.getenv("PARTNR_LLM_BASE_URL")
             or "http://127.0.0.1:8010/v1").rstrip("/")
     model = os.getenv("QWEN_MODEL", MODEL)
-    messages = [{"role": "system", "content": PROMPT},
+    messages = [{"role": "system", "content": prompt},
                 {"role": "user", "content": json.dumps(observation)}]
     headers = {"Content-Type": "application/json"}
     key = os.getenv("QWEN_API_KEY")
@@ -38,7 +38,7 @@ def choose_qwen(observation):
         try:
             content = re.sub(r"^\s*<think>.*?</think>\s*", "", content or "", flags=re.S)
             answer = json.loads(content)
-            if isinstance(answer, dict) and answer.get("decision") in ("join", "separate"):
+            if isinstance(answer, dict) and answer.get("decision") in choices:
                 return answer["decision"]
         except (TypeError, ValueError):
             pass
