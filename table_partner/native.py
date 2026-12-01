@@ -8,7 +8,7 @@ import random
 from .scenario import Day, Dish, DINING, KITCHEN, SIDE, SCENE, make_day
 
 
-def select_surfaces(regions, surfaces, faucets):
+def select_surfaces(regions, surfaces, faucets, separate_rooms=False):
     """Bind the three logical table roles and a distinct faucet to usable surfaces."""
     for faucet in sorted(faucets & surfaces):
         def candidates(prefixes):
@@ -18,13 +18,17 @@ def select_surfaces(regions, surfaces, faucets):
                            and name.startswith(("table_", "counter_", "coffee_table_"))})
         for kitchen in candidates(("kitchen_",)):
             for dining in candidates(("living_room_", "dining_room_")):
-                for side in candidates(("living_room_", "dining_room_", "office_", "kitchen_")):
+                side_rooms = ("living_room_", "dining_room_", "office_", "bedroom_") if separate_rooms else (
+                    "living_room_", "dining_room_", "office_", "kitchen_")
+                for side in candidates(side_rooms):
+                    if separate_rooms and any(dining in names and side in names for names in regions.values()):
+                        continue
                     if len({kitchen, dining, side}) == 3:
                         return {KITCHEN: kitchen, DINING: dining, SIDE: side}, faucet
     return None
 
 
-def choose_water_scene(generator, root):
+def choose_water_scene(generator, root, separate_rooms=False):
     from habitat_llm.utils.sim import get_faucet_points, get_receptacle_dict
 
     suffix = ".scene_instance.json"
@@ -37,7 +41,7 @@ def choose_water_scene(generator, root):
                     if holders.get(handle, {}).get("on")}
         faucets = {meta.recobj_handle_to_semname[h] for h, pts in get_faucet_points(sim).items()
                    if pts and h in meta.recobj_handle_to_semname}
-        selection = select_surfaces(meta.get_region_rec_contents(sim), surfaces, faucets)
+        selection = select_surfaces(meta.get_region_rec_contents(sim), surfaces, faucets, separate_rooms)
         if selection:
             roles, faucet = selection
             print(f"Using water source {faucet} in scene {scene}; surfaces {roles}", flush=True)
@@ -79,7 +83,7 @@ def generate(path, days, seed, day_factory=make_day, protocol=None):
     roles = {name: name for name in (DINING, KITCHEN, SIDE)}
     scene, faucet = SCENE, None
     if protocol:
-        scene, roles, faucet = choose_water_scene(generator, Path(default_gen_config["scene_dataset"]).parent)
+        scene, roles, faucet = choose_water_scene(generator, Path(default_gen_config["scene_dataset"]).parent, protocol.name == "routes")
     episodes = []
     for index in range(days):
         day = day_factory(index, seed)

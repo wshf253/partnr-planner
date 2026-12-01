@@ -89,3 +89,21 @@ lab-run --new --spare --gpus 3 --cpus 24 --mem 110G -- bash scripts/run_cleanup_
 ```
 
 기본 입력은 가장 최근 완료된 이력 비교 실행의 데이터셋이다. 특정 실행과 비교하려면 스크립트 뒤에 해당 실행의 `episodes.json.gz` 경로를 지정한다. 세 파트너를 병렬 실행하고 4~7일차에 사람이 첫 접시를 치운 다음 로봇이 `join`과 `separate`를 각각 선택한다. Qwen 호출과 경험 수집은 생략한다. `summary.json`에는 12쌍의 완료 스텝, `separate - join` 차이, 5일차 washing/both의 승자 역전 여부가 기록된다. 동률은 승자 역전에 포함하지 않고, 실패한 쌍은 시간 비교에서 제외한다.
+
+### 두 방의 식기를 미리 나눠서 회수하기 (routes)
+
+매 회차에 서로 다른 방에 놓인 접시와 컵을 하나씩 주방으로 가져온다. 두 에이전트는 상대의 이번 선택을 보기 전에 동시에 출발한다. 같은 물체를 골랐다면 도착한 뒤 사람이 그 물체를 맡고 로봇이 다른 방으로 이동한다. 더러운 컵은 주방에 모은 뒤 사람이 씻는다. 한 날에 2~3회 선택하며, 로봇은 그날 이미 관찰한 반응과 조건별로 허용된 이전 날짜의 관찰만 받는다. 파트너의 컵 우선 규칙은 각각 큰 식사(3회 회수), 현재 컵이 더러움, 두 조건 모두다. 배치와 파트너는 고정 시드로 비교한다.
+
+먼저 Qwen 없이 3 GPU로 24회 분담 비교를 실행한다. 이 비교는 하루 내내 접시 또는 컵으로 먼저 출발하는 두 전략의 결과다. 단일 회차의 이동 비용은 decisions의 steps에 기록된다.
+
+```bash
+lab-run --new --spare --gpus 3 --cpus 24 --mem 110G -- env ROUTINE=routes bash scripts/run_cleanup_forced.sh
+```
+
+다음으로 위 실행에서 생성한 episodes.json.gz 경로를 지정해 동일한 배치에서 Qwen을 비교한다.
+
+```bash
+lab-run --new --spare --gpus 4 --cpus 24 --mem 110G -- env ROUTINE=routes CLEANUP_DATASET=outputs/실제-routes-forced-폴더/episodes.json.gz bash scripts/run_cleanup_qwen.sh
+```
+
+평가 로그의 decisions에서 predicted와 human을 비교하면 상대 예측 정확도, choice와 human이 같으면 방향 전환, steps는 해당 회차 소요 시간이다. 하루의 첫 회차는 당일 관찰이 없으므로 이전 날짜의 기억 효과를 별도로 확인할 수 있다. 성공 여부와 일별 총 스텝도 함께 비교한다. 기호 환경은 주방 양쪽에 방이 하나씩 있는 단순 거리 모형이며 실제 3D 동선은 장면마다 달라진다.

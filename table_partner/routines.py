@@ -9,6 +9,7 @@ from pathlib import Path
 import random
 
 from .native import HabitatSession, generate
+from .routes import route_day, routes
 from .qwen import choose_qwen
 from .scenario import Day, Dish, DINING, KITCHEN, SIDE
 
@@ -24,6 +25,8 @@ class Routine:
 
     def day(self, index, seed):
         rng = random.Random(f"{self.name}/{seed}/{index}")
+        if self.name == "routes":
+            return route_day(index, rng)
         if self.name == "coffee":
             dishes = [Dish("kettle", "electric_kettle", DINING, True),
                       Dish("can", "can", SIDE, True), Dish("cup1", "cup", KITCHEN, True),
@@ -58,6 +61,8 @@ class World:
         self.trace = []
         self.positions = {0: 2, 1: 0}
         self.places = {KITCHEN: 0, DINING: 8, SIDE: 11, "faucet": 1}
+        if routine.name == "routes":
+            self.places[SIDE] = -11  # Two corridors on opposite sides of the kitchen.
         self.objects = {d.name: d for d in day.dishes}
         self.states = {d.name: routine.initial_states(d) for d in day.dishes}
 
@@ -180,7 +185,7 @@ def cleanup(world, profile, history, policy, support):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("routine", choices=["coffee", "cleanup"])
+    p.add_argument("routine", choices=["coffee", "cleanup", "routes"])
     p.add_argument("--backend", choices=["symbolic", "habitat"], default="symbolic")
     p.add_argument("--generate", action="store_true")
     p.add_argument("--policy", choices=["reference", "qwen"], default="qwen")
@@ -191,9 +196,9 @@ def main():
                    help="run one independent cleanup partner, including its experience days")
     p.add_argument("--forced-allocation", action="store_true", help="compare join and separate on cleanup evaluation days")
     args = p.parse_args()
-    if args.forced_allocation and (args.routine != "cleanup" or args.generate):
+    if args.forced_allocation and (args.routine == "coffee" or args.generate):
         p.error("--forced-allocation requires a cleanup run")
-    if args.cleanup_partner and args.routine != "cleanup":
+    if args.cleanup_partner and args.routine == "coffee":
         p.error("--cleanup-partner applies to cleanup only")
     routine = Routine(args.routine)
     dataset = args.dataset or Path(f"data/table_partner/{routine.name}-{args.seed}.json.gz")
@@ -241,22 +246,23 @@ def main():
                 for choice in ("can", "cup1"):
                     trial(0, profile, choice, lambda w: coffee(w, profile, choice))
         else:
+            rollout = routes if routine.name == "routes" else cleanup
             for profile in ([args.cleanup_partner] if args.cleanup_partner else ("load", "washing", "both")):
                 if args.forced_allocation:
                     for i in range(3, 7):
-                        for choice in ("join", "separate"):
-                            trial(i, profile, choice, lambda w: cleanup(w, profile, [], choice, False))
+                        for choice in (("plate", "cup") if routine.name == "routes" else ("join", "separate")):
+                            trial(i, profile, choice, lambda w: rollout(w, profile, [], choice, False))
                     continue
                 history = []
                 for i in range(3):
-                    row = trial(i, profile, "experience", lambda w: cleanup(w, profile, [], args.policy, True))
+                    row = trial(i, profile, "experience", lambda w: rollout(w, profile, [], args.policy, True))
                     if not row["success"]:
                         break
-                    history.append(row["evidence"])
+                    history.append(row["observations"] if routine.name == "routes" else row["evidence"])
                 if len(history) == 3:
                     for i in range(3, 7):
                         for count in (0, 1, 3):
-                            trial(i, profile, f"history_{count}", lambda w: cleanup(
+                            trial(i, profile, f"history_{count}", lambda w: rollout(
                                 w, profile, history[:count], args.policy, False))
     if failures:
         raise SystemExit(f"{failures} failed trials; inspect {args.output}")
