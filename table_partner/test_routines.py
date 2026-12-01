@@ -8,6 +8,17 @@ class RoutineTests(unittest.TestCase):
         routine = Routine(name)
         return World(routine.day(index, 17), routine, None)
 
+    def test_water_scene_requires_placeable_faucet_and_distinct_tables(self):
+        from .native import select_surfaces
+        regions = {"kitchen_0": ["counter_0", "counter_1"],
+                   "living_room_0": ["table_3", "table_4"]}
+        surfaces = {"counter_0", "counter_1", "table_3", "table_4"}
+        self.assertIsNone(select_surfaces(regions, surfaces, set()))
+        self.assertIsNone(select_surfaces(regions, surfaces, {"unused_sink"}))
+        roles, faucet = select_surfaces(regions, surfaces, {"counter_0"})
+        self.assertEqual(faucet, "counter_0")
+        self.assertEqual(set(roles.values()), surfaces - {faucet})
+
     def test_coffee_asset_classes_and_cup_destinations(self):
         coffee_world = self.world("coffee", 0)
         self.assertCountEqual([d.kind for d in coffee_world.day.dishes],

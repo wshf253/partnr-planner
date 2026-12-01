@@ -63,7 +63,7 @@ python -m table_partner.routines coffee --output outputs/coffee-symbolic.jsonl
 python -m table_partner.routines cleanup --policy reference --output outputs/cleanup-symbolic.jsonl
 ```
 
-연구실에서는 위의 Qwen 서버를 실행하고 Habitat 환경에서 다음을 실행한다.
+Habitat 생성기는 설치된 HSSD 장면에서 수도꼭지 마커와 물건을 올릴 수 있는 표면을 함께 확인한다. 선택한 수전 핸들은 에피소드에 저장한다. 기존 로그에 `on,None`이 보이면 코드 업데이트 후 아래 `--generate`로 데이터셋을 다시 만든다. 커피상 분담은 스크립트로 정해지며, 식후 정리의 Qwen 평가에는 모델 서버가 필요하다.
 
 ```bash
 python -m table_partner.routines coffee --generate

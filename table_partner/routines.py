@@ -201,7 +201,7 @@ def main():
         def trial(index, profile, condition, callback):
             nonlocal failures
             row = dict(routine=routine.name, day=index+1, partner=profile, condition=condition,
-                       backend=args.backend, seed=args.seed, policy=args.policy)
+                       backend=args.backend, seed=args.seed, policy="scripted" if routine.name == "coffee" else args.policy)
             try:
                 session = closing(HabitatSession(dataset, args.seed)) if args.backend == "habitat" else nullcontext()
                 with session as native:
