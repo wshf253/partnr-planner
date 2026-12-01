@@ -81,3 +81,11 @@ lab-run --new --spare --gpus 4 --cpus 24 --mem 110G -- bash scripts/run_cleanup_
 ```
 
 첫 GPU는 Qwen 서버, 나머지 세 GPU는 각각 한 파트너의 Habitat 실행을 맡는다. 생성한 데이터셋은 공유하며 각 파트너의 경험일은 순서대로 실행한다. GPU 2~3장으로도 같은 명령에서 수량을 줄여 실행할 수 있다. GPU 1장이면 모델과 Habitat가 공유한다. vLLM 메모리 예약 비율은 전용 GPU에서 0.90, 공유 시 0.75이며 `-- env GPU_MEM=0.85 bash scripts/run_cleanup_qwen.sh`처럼 재정의한다. 로그와 개별 결과는 실행마다 새로 만든 `outputs/cleanup-*`에 저장한다. 세 파트너의 45개 결과와 초기 위치를 확인한 뒤 `results.jsonl`을 생성한다.
+
+### 식후 정리 강제 분담 비교
+
+```bash
+lab-run --new --spare --gpus 3 --cpus 24 --mem 110G -- bash scripts/run_cleanup_forced.sh
+```
+
+기본 입력은 가장 최근 완료된 이력 비교 실행의 데이터셋이다. 특정 실행과 비교하려면 스크립트 뒤에 해당 실행의 `episodes.json.gz` 경로를 지정한다. 세 파트너를 병렬 실행하고 4~7일차에 사람이 첫 접시를 치운 다음 로봇이 `join`과 `separate`를 각각 선택한다. Qwen 호출과 경험 수집은 생략한다. `summary.json`에는 12쌍의 완료 스텝, `separate - join` 차이, 5일차 washing/both의 승자 역전 여부가 기록된다. 동률은 승자 역전에 포함하지 않고, 실패한 쌍은 시간 비교에서 제외한다.

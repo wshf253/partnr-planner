@@ -149,7 +149,9 @@ def cleanup(world, profile, history, policy, support):
     dirty = not world.objects["c1"].clean
     context = dict(remaining=len(plates)+2, dirty=dirty)
     busy = context["remaining"] >= 6
-    if support:
+    if policy in ("join", "separate"):
+        choice = policy
+    elif support:
         choice = "join"
     elif policy == "qwen":
         choice = choose_qwen(dict(context, history=history),
@@ -187,7 +189,10 @@ def main():
     p.add_argument("--output", type=Path)
     p.add_argument("--cleanup-partner", choices=("load", "washing", "both"),
                    help="run one independent cleanup partner, including its experience days")
+    p.add_argument("--forced-allocation", action="store_true", help="compare join and separate on cleanup evaluation days")
     args = p.parse_args()
+    if args.forced_allocation and (args.routine != "cleanup" or args.generate):
+        p.error("--forced-allocation requires a cleanup run")
     if args.cleanup_partner and args.routine != "cleanup":
         p.error("--cleanup-partner applies to cleanup only")
     routine = Routine(args.routine)
@@ -198,6 +203,7 @@ def main():
     if not args.output:
         p.error("--output is required for runs")
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    policy_label = "forced" if args.forced_allocation else args.policy
     failures = 0
     with args.output.open("x") as out:
         initial_states = {}
@@ -205,7 +211,7 @@ def main():
         def trial(index, profile, condition, callback):
             nonlocal failures
             row = dict(routine=routine.name, day=index+1, partner=profile, condition=condition,
-                       backend=args.backend, seed=args.seed, policy="scripted" if routine.name == "coffee" else args.policy)
+                       backend=args.backend, seed=args.seed, policy="scripted" if routine.name == "coffee" else policy_label)
             try:
                 session = closing(HabitatSession(dataset, args.seed)) if args.backend == "habitat" else nullcontext()
                 with session as native:
@@ -236,6 +242,11 @@ def main():
                     trial(0, profile, choice, lambda w: coffee(w, profile, choice))
         else:
             for profile in ([args.cleanup_partner] if args.cleanup_partner else ("load", "washing", "both")):
+                if args.forced_allocation:
+                    for i in range(3, 7):
+                        for choice in ("join", "separate"):
+                            trial(i, profile, choice, lambda w: cleanup(w, profile, [], choice, False))
+                    continue
                 history = []
                 for i in range(3):
                     row = trial(i, profile, "experience", lambda w: cleanup(w, profile, [], args.policy, True))
