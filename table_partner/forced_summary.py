@@ -6,7 +6,9 @@ import sys
 
 def summarize(rows):
     profiles = ("load", "washing", "both")
-    actions = ("join", "separate")
+    routine = rows[0]["routine"] if rows else None
+    routes = routine == "routes"
+    actions = ("plate", "cup") if routes else ("join", "separate")
     indexed = {(r["day"], r["partner"], r["condition"]): r for r in rows}
     expected = {(d, p, a) for d in range(4, 8) for p in profiles for a in actions}
     if len(rows) != 24 or set(indexed) != expected:
@@ -17,21 +19,22 @@ def summarize(rows):
         for profile in profiles:
             a, b = [indexed[day, profile, action] for action in actions]
             for row in (a, b):
-                if row["policy"] != "forced" or row["routine"] != "cleanup":
+                if row["policy"] != "forced" or row["routine"] != routine or routine not in ("cleanup", "routes"):
                     raise ValueError("Unexpected trial protocol")
                 if row["success"]:
-                    if row["choice"] != row["condition"]:
+                    choices = ([d["choice"] for d in row["decisions"]] if routes else [row["choice"]])
+                    if set(choices) != {row["condition"]}:
                         raise ValueError("Executed allocation differs from assignment")
                     positions = row["start_positions"] if row["backend"] == "habitat" else None
                     starts.add(json.dumps([row["seed"], row["backend"], row["initial"],
-                                           positions, row["trace"][0]], sort_keys=True))
+                                           positions, None if routes else row["trace"][0]], sort_keys=True))
             diff = a["steps"] - b["steps"] if a["success"] and b["success"] else None
             winner = None
             if diff is not None:
-                winner = "join" if diff < 0 else "separate" if diff > 0 else "tie"
-            pairs.append(dict(day=day, partner=profile, join_steps=a.get("steps"),
-                              separate_steps=b.get("steps"), faster=winner,
-                              steps_saved_by_join=-diff if diff is not None else None))
+                winner = actions[0] if diff < 0 else actions[1] if diff > 0 else "tie"
+            pairs.append({"day": day, "partner": profile, f"{actions[0]}_steps": a.get("steps"),
+                          f"{actions[1]}_steps": b.get("steps"), "faster": winner,
+                          f"steps_saved_by_{actions[0]}": -diff if diff is not None else None})
         if len(starts) > 1:
             raise ValueError(f"Unmatched layout, start positions or common prefix on day {day}")
     winners = [p["faster"] for p in pairs if p["day"] == 5 and p["partner"] in ("washing", "both")]

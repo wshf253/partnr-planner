@@ -4,6 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 py=.venv/bin/python
 seed=${SEED:-17}
+routine=${ROUTINE:-cleanup}
+[[ "$routine" == cleanup || "$routine" == routes ]] || exit 2
 IFS=, read -ra devices <<< "${CUDA_VISIBLE_DEVICES:?Run inside a GPU allocation}"
 sim_devices=("${devices[@]:1:3}")
 if (( ${#sim_devices[@]} == 0 )); then
@@ -15,13 +17,13 @@ fi
 export PATH="${LLM_SERVE_ENV:-$HOME/work/llm-serving/.venv-qwen35}/bin:$PATH"
 export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
 mkdir -p outputs
-run=$(mktemp -d "outputs/cleanup-${SLURM_JOB_ID:-local}-XXXXXX")
+run=$(mktemp -d "outputs/${routine}-${SLURM_JOB_ID:-local}-XXXXXX")
 echo "Results: $run"
 dataset="$run/episodes.json.gz"
 if [[ -n ${CLEANUP_DATASET:-} ]]; then
     cp -- "$CLEANUP_DATASET" "$dataset"
 else
-    CUDA_VISIBLE_DEVICES="${sim_devices[0]}" "$py" -m table_partner.routines cleanup \
+    CUDA_VISIBLE_DEVICES="${sim_devices[0]}" "$py" -m table_partner.routines "$routine" \
         --generate --seed "$seed" --dataset "$dataset" >"$run/generate.log" 2>&1
 fi
 export QWEN_PORT=$("$py" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
@@ -53,7 +55,7 @@ for i in "${!partners[@]}"; do
     slot=$((i % ${#sim_devices[@]}))
     if [[ -n ${workers[slot]:-} ]]; then wait "${workers[slot]}" || status=1; fi
     partner=${partners[i]}
-    CUDA_VISIBLE_DEVICES="${sim_devices[slot]}" "$py" -m table_partner.routines cleanup \
+    CUDA_VISIBLE_DEVICES="${sim_devices[slot]}" "$py" -m table_partner.routines "$routine" \
         --backend habitat --policy qwen --seed "$seed" --dataset "$dataset" \
         --cleanup-partner "$partner" --output "$run/$partner.jsonl" >"$run/$partner.log" 2>&1 &
     workers[slot]=$!

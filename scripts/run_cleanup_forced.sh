@@ -2,8 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 py=.venv/bin/python
+routine=${ROUTINE:-cleanup}
+[[ "$routine" == cleanup || "$routine" == routes ]] || exit 2
 dataset=${1:-${CLEANUP_DATASET:-}}
-if [[ -z "$dataset" ]]; then
+if [[ -z "$dataset" && "$routine" == cleanup ]]; then
     # Select the most recently completed memory run, excluding partial runs.
     dataset=$("$py" - <<'PY'
 from pathlib import Path
@@ -15,12 +17,17 @@ print(max(runs, key=lambda p: p.stat().st_mtime_ns).parent / "episodes.json.gz")
 PY
 )
 fi
-[[ -f "$dataset" ]] || { echo "Missing dataset: $dataset" >&2; exit 1; }
+
 IFS=, read -ra devices <<< "${CUDA_VISIBLE_DEVICES:?Run in a GPU allocation}"
 mkdir -p outputs
-run=$(mktemp -d "outputs/cleanup-forced-${SLURM_JOB_ID:-local}-XXXXXX")
+run=$(mktemp -d "outputs/${routine}-forced-${SLURM_JOB_ID:-local}-XXXXXX")
 echo "Dataset: $dataset; results: $run"
-cp -- "$dataset" "$run/episodes.json.gz"
+if [[ -n "$dataset" ]]; then
+    cp -- "$dataset" "$run/episodes.json.gz"
+else
+    CUDA_VISIBLE_DEVICES="${devices[0]}" "$py" -m table_partner.routines "$routine" \
+        --generate --seed "${SEED:-17}" --dataset "$run/episodes.json.gz" >"$run/generate.log" 2>&1
+fi
 sha256sum "$run/episodes.json.gz" > "$run/dataset.sha256"
 export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
 profiles=(load washing both)
@@ -37,7 +44,7 @@ for i in "${!profiles[@]}"; do
     slot=$((i % ${#devices[@]}))
     if [[ -n ${pids[slot]:-} ]]; then wait "${pids[slot]}" || status=1; fi
     profile=${profiles[i]}
-    CUDA_VISIBLE_DEVICES="${devices[slot]}" "$py" -m table_partner.routines cleanup \
+    CUDA_VISIBLE_DEVICES="${devices[slot]}" "$py" -m table_partner.routines "$routine" \
         --forced-allocation --backend habitat --seed "${SEED:-17}" --cleanup-partner "$profile" \
         --dataset "$run/episodes.json.gz" --output "$run/$profile.jsonl" >"$run/$profile.log" 2>&1 &
     pids[slot]=$!
