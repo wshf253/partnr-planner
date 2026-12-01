@@ -5,10 +5,64 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import random
 
-from .scenario import Day, Dish, DINING, KITCHEN, SCENE, make_day
+from .scenario import Day, Dish, DINING, KITCHEN, SIDE, SCENE, make_day
 
 
-def generate(path, days, seed):
+def select_surfaces(regions, surfaces, faucets):
+    """Bind the three logical table roles and a distinct faucet to usable surfaces."""
+    for faucet in sorted(faucets & surfaces):
+        def candidates(prefixes):
+            return sorted({name for room, names in regions.items()
+                           if room.startswith(prefixes) for name in names
+                           if name in surfaces and name != faucet
+                           and name.startswith(("table_", "counter_", "coffee_table_"))})
+        for kitchen in candidates(("kitchen_",)):
+            for dining in candidates(("living_room_", "dining_room_")):
+                for side in candidates(("living_room_", "dining_room_", "office_", "kitchen_")):
+                    if len({kitchen, dining, side}) == 3:
+                        return {KITCHEN: kitchen, DINING: dining, SIDE: side}, faucet
+    return None
+
+
+def choose_water_scene(generator, root):
+    from habitat_llm.utils.sim import get_faucet_points, get_receptacle_dict
+
+    suffix = ".scene_instance.json"
+    installed = sorted({p.name[:-len(suffix)] for p in root.rglob("*" + suffix)})
+    for scene in dict.fromkeys([SCENE, *installed]):
+        generator.initialize_fresh_scene(scene)
+        sim, meta = generator.sim, generator.metadata_interface
+        holders = get_receptacle_dict(sim, meta.receptacles)
+        surfaces = {name for name, handle in meta.recobj_semname_to_handle.items()
+                    if holders.get(handle, {}).get("on")}
+        faucets = {meta.recobj_handle_to_semname[h] for h, pts in get_faucet_points(sim).items()
+                   if pts and h in meta.recobj_handle_to_semname}
+        selection = select_surfaces(meta.get_region_rec_contents(sim), surfaces, faucets)
+        if selection:
+            roles, faucet = selection
+            print(f"Using water source {faucet} in scene {scene}; surfaces {roles}", flush=True)
+            return scene, roles, faucet
+    raise RuntimeError(f"No installed HSSD scene with a placeable faucet and three task surfaces in {root}")
+
+
+def replay_handle_mismatch(sampled, live_handles):
+    """Replay adds saved objects in order, after the scene's existing instances."""
+    occupied = set(live_handles) - set(sampled)
+    for handle in sampled:
+        stem, sep, suffix = handle.rpartition(":")
+        if not sep or not suffix.isdecimal():
+            return f"unexpected instance handle {handle}"
+        number = 0
+        while f"{stem}:{number:04d}" in occupied:
+            number += 1
+        expected = f"{stem}:{number:04d}"
+        if expected != handle:
+            return f"sampled {handle}, replay expects {expected}"
+        occupied.add(expected)
+    return None
+
+
+def generate(path, days, seed, day_factory=make_day, protocol=None):
     import numpy as np
     from dataset_generation.benchmark_generation.generate_episodes import (
         default_gen_config, default_metadata_dict, generate_episode,
@@ -22,20 +76,34 @@ def generate(path, days, seed):
     random.seed(seed)
     np.random.seed(seed)
     generator = initialize_generator(dict(default_gen_config), default_metadata_dict)
+    roles = {name: name for name in (DINING, KITCHEN, SIDE)}
+    scene, faucet = SCENE, None
+    if protocol:
+        scene, roles, faucet = choose_water_scene(generator, Path(default_gen_config["scene_dataset"]).parent)
     episodes = []
     for index in range(days):
-        day = make_day(index, seed)
+        day = day_factory(index, seed)
         proposal = dict(
-            scene_id=SCENE, episode_id=str(index),
+            scene_id=scene, episode_id=str(index),
             instruction="Set all plates and clean cups on the dining table, washing dirty cups first. "
                         "Afterwards clear every dish to the kitchen table.",
-            initial_state=[dict(number=1, object_classes=[d.kind], furniture_names=[d.location],
+            initial_state=[dict(number=1, object_classes=[d.kind], furniture_names=[roles[d.location]],
                                 object_states={"is_clean": d.clean}) for d in day.dishes],
         )
+        if protocol:
+            proposal["instruction"] = protocol.instruction
+            for item, dish in zip(proposal["initial_state"], day.dishes):
+                item["object_states"] = protocol.initial_states(dish)
         for _ in range(5):
             ep, details = generate_episode(generator, proposal)
             if ep is not None:
-                break
+                mismatch = replay_handle_mismatch(
+                    [obj.handle for obj in generator.ep_sampled_objects],
+                    generator.sim.get_rigid_object_manager().get_object_handles(),
+                )
+                if mismatch is None:
+                    break
+                ep, details = None, mismatch
         if ep is None:
             raise RuntimeError(f"Cannot place dishes on day {index + 1}: {details}")
         objects = generator.ep_sampled_objects
@@ -43,10 +111,24 @@ def generate(path, days, seed):
             raise RuntimeError("Generated dish count differs from proposal")
         handles = {d.name: obj.handle for d, obj in zip(day.dishes, objects)}
         furniture = generator.metadata_interface.recobj_semname_to_handle
-        tables = {name: furniture[name] for name in {DINING, KITCHEN, *(d.location for d in day.dishes)}}
+        tables = {name: furniture[roles[name]] for name in {DINING, KITCHEN, *(d.location for d in day.dishes)}}
         ep.episode_id = str(index)
         ep.instruction = proposal["instruction"]
         ep.info["table_partner"] = dict(day=asdict(day), objects=handles, tables=tables)
+        if protocol:
+            ep.info["table_partner"]["protocol"] = protocol.name
+            ep.info["table_partner"]["faucet_handle"] = furniture[faucet]
+            goals = []
+            for d in day.dishes:
+                obj = {"object_handles": [handles[d.name]]}
+                goals.append(EvaluationProposition("is_on_top", dict(
+                    **obj, receptacle_handles=[tables[protocol.target(d)]])))
+                for state in protocol.goal_states(d):
+                    goals.append(EvaluationProposition(state, obj.copy()))
+            ep.evaluation_propositions = goals
+            ep.evaluation_constraints = [TerminalSatisfactionConstraint(list(range(len(goals))))]
+            episodes.append(ep)
+            continue
         # Use a separate predicate per object, including dishes already at either table.
         # The runner independently checks the whole table at the meal boundary.
         ep.evaluation_propositions = [
@@ -126,11 +208,14 @@ class HabitatSession:
         graph = self.env.world_graph[1]
         self.names = {k: graph.get_node_from_sim_handle(v).name
                       for k, v in {**self.objects, **self.tables}.items()}
-        faucets = sorted(f.name for f in graph.get_all_furnitures()
-                         if "faucet" in f.properties.get("components", []))
-        self.faucet = next(iter(faucets), None)
-        if not self.faucet and any(not d.clean for d in day.dishes):
-            raise RuntimeError("Selected scene has no accessible faucet in the world graph")
+        faucets = sorted((f for f in graph.get_all_furnitures()
+                          if "faucet" in f.properties.get("components", [])), key=lambda f: f.name)
+        expected = meta.get("faucet_handle")
+        self.faucet = next((f.name for f in faucets if expected is None or f.sim_handle == expected), None)
+        protocol = meta.get("protocol")
+        if self.faucet is None and (protocol == "coffee" or any(not d.clean for d in day.dishes)):
+            raise RuntimeError(f"No usable faucet in episode {ep.episode_id} of {ep.scene_id}. "
+                               "Regenerate the dataset with the current scene selector.")
         self.obs = self.env.get_observations()
         self.steps = 0
         for d in day.dishes:
@@ -162,6 +247,11 @@ class HabitatSession:
                               ("Clean", name, None)])
             queue.append(("Rearrange", f"{name},on,{dest},none,none", None))
             queues[agent] = queue
+        self.run_queues(queues)
+        for dish in jobs.values():
+            self.check_placement(dish, target, True)
+
+    def run_queues(self, queues):
         # Each agent advances its own skill queue when that skill returns.
         # The other agent may still be navigating.
         for _ in range(6000):
@@ -184,8 +274,6 @@ class HabitatSession:
                 raise RuntimeError("PARTNR skills returned no action and no response")
         else:
             raise RuntimeError("Concurrent assignment exceeded its skill budget")
-        for dish in jobs.values():
-            self.check_placement(dish, target, True)
 
     def verify_ready(self, day):
         for dish in day.dishes:

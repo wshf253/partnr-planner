@@ -49,3 +49,43 @@ python -m table_partner run --backend symbolic --robot reference --output output
 ```
 
 기호 환경의 시간은 공동 운반에 한 단위, 세척이 포함되면 추가 한 단위다. 규칙 기반 로봇은 가장 비슷한 작업량에서 관찰한 전환 빈도로 선택한다. 모델 서버만 준비된 경우 `--backend symbolic --robot qwen`으로 물리 환경 없이 같은 의사결정을 시험할 수 있다.
+
+## 커피상과 식후 정리 실험
+
+`table_partner.routines`는 두 실험을 독립적으로 실행한다. 커피상은 물을 채워 전원을 켠 주전자를 주방에 놓은 뒤, 사람이 캔 또는 가까운 컵을 향할 때 로봇의 첫 이동을 바꿔 본다. 두 사람이 같은 물건을 향하면 접근 후 사람이 먼저 집고 로봇은 다른 물건을 맡는다. 두 파트너 × 두 강제 선택으로 총 4회를 실행한다. 물 끓는 시간은 모델링하지 않는다.
+
+식후 정리에서는 사람만 더러운 컵을 씻을 수 있다. 첫 접시를 옮긴 뒤 남은 양, 세척할 컵의 유무, 또는 둘 모두에 반응하는 세 사람을 비교한다. 일이 많고 컵이 더러운 첫날에는 세 사람 모두 컵으로 전환한다. 이후 적은 일·더러운 컵, 많은 일·깨끗한 컵 조건에서 각각 관찰을 추가한다. 평가용 4개 배치를 같은 파트너의 과거 경험 0·1·3개로 각각 재실행한다. 평가 행동은 기억에 추가하지 않는다. 사람 정책은 결정적이며 Qwen은 식후 정리의 평가 시점에만 판단한다.
+
+저장소 루트에서 기호 검증을 실행한다.
+
+```bash
+python -m table_partner.routines coffee --output outputs/coffee-symbolic.jsonl
+python -m table_partner.routines cleanup --policy reference --output outputs/cleanup-symbolic.jsonl
+```
+
+Habitat 생성기는 설치된 HSSD 장면에서 수도꼭지 마커와 물건을 올릴 수 있는 표면을 함께 확인한다. 선택한 수전 핸들은 에피소드에 저장한다. 기존 로그에 `on,None`이 보이면 코드 업데이트 후 아래 `--generate`로 데이터셋을 다시 만든다. 커피상 분담은 스크립트로 정해지며, 식후 정리의 Qwen 평가에는 모델 서버가 필요하다.
+
+```bash
+python -m table_partner.routines coffee --generate
+python -m table_partner.routines cleanup --generate
+python -m table_partner.routines coffee --backend habitat --output outputs/coffee-habitat.jsonl
+python -m table_partner.routines cleanup --backend habitat --policy qwen --output outputs/cleanup-habitat.jsonl
+```
+
+`--seed`를 바꾸면 데이터셋을 같은 시드로 다시 생성한다. 결과 한 줄에 시작 배치, 두 에이전트의 스킬 기록, 성공 여부, 완료 스텝을 남긴다. 커피상에서는 같은 파트너에서 캔과 컵을 먼저 선택한 두 결과를, 식후 정리에서는 같은 평가일·파트너의 세 결과를 비교한다. 실패도 기록하며 경험 수집에 실패한 파트너는 평가에서 제외되므로 비교 전에 행 수와 오류를 확인한다. 기호 스텝은 단순화한 거리·조작 비용이며 Habitat 스텝과 단위가 다르다.
+
+### 연구실 식후 정리 일괄 실행
+
+```bash
+lab-run --new --spare --gpus 4 --cpus 24 --mem 110G -- bash scripts/run_cleanup_qwen.sh
+```
+
+첫 GPU는 Qwen 서버, 나머지 세 GPU는 각각 한 파트너의 Habitat 실행을 맡는다. 생성한 데이터셋은 공유하며 각 파트너의 경험일은 순서대로 실행한다. GPU 2~3장으로도 같은 명령에서 수량을 줄여 실행할 수 있다. GPU 1장이면 모델과 Habitat가 공유한다. vLLM 메모리 예약 비율은 전용 GPU에서 0.90, 공유 시 0.75이며 `-- env GPU_MEM=0.85 bash scripts/run_cleanup_qwen.sh`처럼 재정의한다. 로그와 개별 결과는 실행마다 새로 만든 `outputs/cleanup-*`에 저장한다. 세 파트너의 45개 결과와 초기 위치를 확인한 뒤 `results.jsonl`을 생성한다.
+
+### 식후 정리 강제 분담 비교
+
+```bash
+lab-run --new --spare --gpus 3 --cpus 24 --mem 110G -- bash scripts/run_cleanup_forced.sh
+```
+
+기본 입력은 가장 최근 완료된 이력 비교 실행의 데이터셋이다. 특정 실행과 비교하려면 스크립트 뒤에 해당 실행의 `episodes.json.gz` 경로를 지정한다. 세 파트너를 병렬 실행하고 4~7일차에 사람이 첫 접시를 치운 다음 로봇이 `join`과 `separate`를 각각 선택한다. Qwen 호출과 경험 수집은 생략한다. `summary.json`에는 12쌍의 완료 스텝, `separate - join` 차이, 5일차 washing/both의 승자 역전 여부가 기록된다. 동률은 승자 역전에 포함하지 않고, 실패한 쌍은 시간 비교에서 제외한다.
