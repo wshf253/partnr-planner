@@ -18,8 +18,12 @@ mkdir -p outputs
 run=$(mktemp -d "outputs/cleanup-${SLURM_JOB_ID:-local}-XXXXXX")
 echo "Results: $run"
 dataset="$run/episodes.json.gz"
-CUDA_VISIBLE_DEVICES="${sim_devices[0]}" "$py" -m table_partner.routines cleanup \
-    --generate --seed "$seed" --dataset "$dataset" >"$run/generate.log" 2>&1
+if [[ -n ${CLEANUP_DATASET:-} ]]; then
+    cp -- "$CLEANUP_DATASET" "$dataset"
+else
+    CUDA_VISIBLE_DEVICES="${sim_devices[0]}" "$py" -m table_partner.routines cleanup \
+        --generate --seed "$seed" --dataset "$dataset" >"$run/generate.log" 2>&1
+fi
 export QWEN_PORT=$("$py" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 export QWEN_HOST=127.0.0.1 QWEN_BASE_URL="http://127.0.0.1:$QWEN_PORT/v1"
 export QWEN_MODEL=${QWEN_MODEL:-qwen3.8-27B}

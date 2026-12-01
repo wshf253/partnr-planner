@@ -45,6 +45,23 @@ def choose_water_scene(generator, root):
     raise RuntimeError(f"No installed HSSD scene with a placeable faucet and three task surfaces in {root}")
 
 
+def replay_handle_mismatch(sampled, live_handles):
+    """Replay adds saved objects in order, after the scene's existing instances."""
+    occupied = set(live_handles) - set(sampled)
+    for handle in sampled:
+        stem, sep, suffix = handle.rpartition(":")
+        if not sep or not suffix.isdecimal():
+            return f"unexpected instance handle {handle}"
+        number = 0
+        while f"{stem}:{number:04d}" in occupied:
+            number += 1
+        expected = f"{stem}:{number:04d}"
+        if expected != handle:
+            return f"sampled {handle}, replay expects {expected}"
+        occupied.add(expected)
+    return None
+
+
 def generate(path, days, seed, day_factory=make_day, protocol=None):
     import numpy as np
     from dataset_generation.benchmark_generation.generate_episodes import (
@@ -80,7 +97,13 @@ def generate(path, days, seed, day_factory=make_day, protocol=None):
         for _ in range(5):
             ep, details = generate_episode(generator, proposal)
             if ep is not None:
-                break
+                mismatch = replay_handle_mismatch(
+                    [obj.handle for obj in generator.ep_sampled_objects],
+                    generator.sim.get_rigid_object_manager().get_object_handles(),
+                )
+                if mismatch is None:
+                    break
+                ep, details = None, mismatch
         if ep is None:
             raise RuntimeError(f"Cannot place dishes on day {index + 1}: {details}")
         objects = generator.ep_sampled_objects
