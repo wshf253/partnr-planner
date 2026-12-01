@@ -185,7 +185,11 @@ def main():
     p.add_argument("--seed", type=int, default=17)
     p.add_argument("--dataset", type=Path)
     p.add_argument("--output", type=Path)
+    p.add_argument("--cleanup-partner", choices=("load", "washing", "both"),
+                   help="run one independent cleanup partner, including its experience days")
     args = p.parse_args()
+    if args.cleanup_partner and args.routine != "cleanup":
+        p.error("--cleanup-partner applies to cleanup only")
     routine = Routine(args.routine)
     dataset = args.dataset or Path(f"data/table_partner/{routine.name}-{args.seed}.json.gz")
     if args.generate:
@@ -231,7 +235,7 @@ def main():
                 for choice in ("can", "cup1"):
                     trial(0, profile, choice, lambda w: coffee(w, profile, choice))
         else:
-            for profile in ("load", "washing", "both"):
+            for profile in ([args.cleanup_partner] if args.cleanup_partner else ("load", "washing", "both")):
                 history = []
                 for i in range(3):
                     row = trial(i, profile, "experience", lambda w: cleanup(w, profile, [], args.policy, True))

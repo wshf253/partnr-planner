@@ -73,3 +73,11 @@ python -m table_partner.routines cleanup --backend habitat --policy qwen --outpu
 ```
 
 `--seed`를 바꾸면 데이터셋을 같은 시드로 다시 생성한다. 결과 한 줄에 시작 배치, 두 에이전트의 스킬 기록, 성공 여부, 완료 스텝을 남긴다. 커피상에서는 같은 파트너에서 캔과 컵을 먼저 선택한 두 결과를, 식후 정리에서는 같은 평가일·파트너의 세 결과를 비교한다. 실패도 기록하며 경험 수집에 실패한 파트너는 평가에서 제외되므로 비교 전에 행 수와 오류를 확인한다. 기호 스텝은 단순화한 거리·조작 비용이며 Habitat 스텝과 단위가 다르다.
+
+### 연구실 식후 정리 일괄 실행
+
+```bash
+lab-run --new --spare --gpus 4 --cpus 24 --mem 110G -- bash scripts/run_cleanup_qwen.sh
+```
+
+첫 GPU는 Qwen 서버, 나머지 세 GPU는 각각 한 파트너의 Habitat 실행을 맡는다. 생성한 데이터셋은 공유하며 각 파트너의 경험일은 순서대로 실행한다. GPU 2~3장으로도 같은 명령에서 수량을 줄여 실행할 수 있다. GPU 1장이면 모델과 Habitat가 공유한다. vLLM 메모리 예약 비율은 전용 GPU에서 0.90, 공유 시 0.75이며 `-- env GPU_MEM=0.85 bash scripts/run_cleanup_qwen.sh`처럼 재정의한다. 로그와 개별 결과는 실행마다 새로 만든 `outputs/cleanup-*`에 저장한다. 세 파트너의 45개 결과와 초기 위치를 확인한 뒤 `results.jsonl`을 생성한다.
