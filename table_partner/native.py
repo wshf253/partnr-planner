@@ -83,7 +83,7 @@ def generate(path, days, seed, day_factory=make_day, protocol=None):
     roles = {name: name for name in (DINING, KITCHEN, SIDE)}
     scene, faucet = SCENE, None
     if protocol:
-        scene, roles, faucet = choose_water_scene(generator, Path(default_gen_config["scene_dataset"]).parent, protocol.name == "routes")
+        scene, roles, faucet = choose_water_scene(generator, Path(default_gen_config["scene_dataset"]).parent, protocol.name in ("routes", "robot_first"))
     episodes = []
     for index in range(days):
         day = day_factory(index, seed)

@@ -96,6 +96,11 @@ class World:
         for agent, actions in tasks.items():
             cost = 0
             for skill, name, dest in actions:
+                if skill == "Navigate" and name in self.places:
+                    if not self.native:
+                        cost += abs(self.positions[agent] - self.places[name]) + 1
+                        self.positions[agent] = self.places[name]
+                    continue
                 dish = self.objects[name]
                 if not self.native:
                     pos = self.places[dish.location]
