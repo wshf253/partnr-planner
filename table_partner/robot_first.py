@@ -45,7 +45,10 @@ def rollout(world, partner, action):
     world.perform({0: [("Rearrange", *opening)]})
     committed = world.steps
     if action == "stage_cup":
-        wash = [("Clean", "cup", None), ("Rearrange", "cup", KITCHEN)]
+        # The configured human Clean skill acts in place. Approach the staged
+        # cup after the handoff (or after the intervening plate collection).
+        wash = [("Navigate", "cup", None), ("Clean", "cup", None),
+                ("Rearrange", "cup", KITCHEN)]
         if partner == "switch_to_plates":
             response = "collect_plate"
             world.perform({0: world.move(0, "second_plate"), 1: world.move(1, "plate") + wash})
