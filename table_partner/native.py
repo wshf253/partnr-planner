@@ -222,6 +222,7 @@ class HabitatSession:
                                "Regenerate the dataset with the current scene selector.")
         self.obs = self.env.get_observations()
         self.steps = 0
+        self.clean_retries = []
         for d in day.dishes:
             self.check_placement(d, d.location, d.clean)
         return day
@@ -255,7 +256,7 @@ class HabitatSession:
         for dish in jobs.values():
             self.check_placement(dish, target, True)
 
-    def run_queues(self, queues):
+    def run_queues(self, queues, *, retry_clean_at_faucet=False):
         # Each agent advances its own skill queue when that skill returns.
         # The other agent may still be navigating.
         for _ in range(6000):
@@ -266,6 +267,14 @@ class HabitatSession:
             for agent, response in responses.items():
                 if response:
                     if response.strip() != "Successful execution!":
+                        reach_failure = ("Agent too far from object to clean" in response
+                                         or "agent is not near faucet" in response)
+                        if (retry_clean_at_faucet and agent == 1 and actions[agent][0] == "Clean"
+                                and reach_failure and not self.clean_retries):
+                            # Keep the original Clean queued, including its reach checks.
+                            self.clean_retries.append(dict(step=self.steps, error=response.strip()))
+                            queues[agent].appendleft(("Navigate", self.faucet, None))
+                            continue
                         raise RuntimeError(f"step {self.steps}, agent {agent}, {actions[agent]}: {response}")
                     queues[agent].popleft()
             if low:

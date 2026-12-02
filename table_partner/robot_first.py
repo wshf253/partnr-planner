@@ -96,6 +96,8 @@ def main():
                             spec = native.start(day) if native else routine.day(day, args.seed)
                             world = World(spec, routine, native)
                             row["initial"] = [asdict(d) for d in spec.dishes]
+                            if native:
+                                row["clean_retries"] = native.clean_retries
                             row.update(rollout(world, partner, action))
                     except Exception as exc:
                         row.update(success=False, error=str(exc))

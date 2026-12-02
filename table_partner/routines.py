@@ -90,7 +90,7 @@ class World:
                     q.append((skill, arg, None))
                 if q:
                     queues[agent] = q
-            n.run_queues(queues)
+            n.run_queues(queues, retry_clean_at_faucet=self.routine.name == "robot_first")
             self.steps = n.steps
         costs = []
         for agent, actions in tasks.items():
