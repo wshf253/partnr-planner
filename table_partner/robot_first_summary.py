@@ -28,7 +28,12 @@ def summarize(rows):
         a, b = pairs.values()
         days.append(dict(day=day, steps_saved_by_staging=pairs,
                          crossover=None if a is None or b is None else a*b < 0))
-    return dict(successful=sum(r["success"] for r in rows), total=len(rows), days=days)
+    failures = [
+        dict(day=r["day"], partner=r["partner"], action=r["action"],
+             reason=r.get("error") or "Final task goal was not satisfied")
+        for r in rows if not r["success"]
+    ]
+    return dict(successful=len(rows)-len(failures), total=len(rows), days=days, failures=failures)
 
 
 if __name__ == "__main__":
