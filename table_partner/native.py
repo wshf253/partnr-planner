@@ -83,7 +83,7 @@ def generate(path, days, seed, day_factory=make_day, protocol=None):
     roles = {name: name for name in (DINING, KITCHEN, SIDE)}
     scene, faucet = SCENE, None
     if protocol:
-        scene, roles, faucet = choose_water_scene(generator, Path(default_gen_config["scene_dataset"]).parent, protocol.name in ("routes", "robot_first"))
+        scene, roles, faucet = choose_water_scene(generator, Path(default_gen_config["scene_dataset"]).parent, protocol.name in ("routes", "robot_first", "partner_dialog"))
     episodes = []
     for index in range(days):
         day = day_factory(index, seed)
@@ -95,7 +95,8 @@ def generate(path, days, seed, day_factory=make_day, protocol=None):
                                 object_states={"is_clean": d.clean}) for d in day.dishes],
         )
         if protocol:
-            proposal["instruction"] = protocol.instruction
+            proposal["instruction"] = (protocol.instruction_for(day) if hasattr(protocol, "instruction_for")
+                                       else protocol.instruction)
             for item, dish in zip(proposal["initial_state"], day.dishes):
                 item["object_states"] = protocol.initial_states(dish)
         for _ in range(5):

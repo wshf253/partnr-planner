@@ -142,3 +142,35 @@ decisions.jsonl에는 입력과 선택을, summary.json에는 이력 길이별 �
 두 파트너에게 이미 보낸 동일 장면의 Qwen 요청을 재사용하고, 선택된 행동의 비용은 현재 파트너의 Habitat 기록에서 읽습니다.
 `partner_history_comparison.json`의 `mean_steps_saved_with_own.swapped`는 다른 사람 이력 대비,
 `none`은 무이력 대비 현재 사람의 이력이 절약한 평균 스텝입니다. 양수이면 현재 사람의 이력이 빠릅니다.
+
+### 대화와 새 활동으로의 전이
+
+```bash
+lab-run --new --spare --gpus 2 --cpus 16 --mem 100G -- bash scripts/run_partner_dialog.sh
+```
+
+첫 GPU는 Qwen3.8-27B 서버 전용(기본 메모리 사용률 90%), 둘째 GPU는 Habitat 전용이다.
+한 시드에서 경험 6회와 평가 40회를 실제로 각각 시작한다. 방 정리와 작업 공간 준비의 세 경험일 이후 손님상 준비 두 배치에서 평가한다.
+실행 폴더의 episodes.jsonl에 시작 위치, 모델에 준 관찰, 첫 분담, 발화자(0 로봇, 1 사람), 전송·수신 스텝과 물리 행동을 저장한다.
+partner_records.json은 파트너별 경험 기록이다. summary.json은 조건별 성공 수, 전체 조건이 성공한 공통 배치·파트너 수, 그 쌍의 평균 물리 스텝과 평균 발화 수를 제공한다.
+대화는 무료이며 발화 하나를 한 턴으로 센다. 사람이 먼저 제안하는 평가일도 있다. 로봇은 직접 역할을 고르거나 질문·분담 제안 중 하나를 보낸다.
+사람은 고정 정책으로 수락하거나 자기 역할을 다시 제안한다. 역할 충돌 시 다음 물리 작업 경계에서 전달되는 인계 요청도 기록한다.
+LLawCo의 Talk[message] 및 speech 이벤트 표현을 이 실험의 두 계획자에게 연결했다. 현재 대화는 정해진 발화 선택지 안에서 진행한다.
+
+경험일 대화 접근을 비교하려면 같은 시드로 위 명령 끝에
+`--dataset outputs/<기존-실행>/episodes.json.gz --silent-experience`를 추가한다.
+평가 조건은 무이력, 같은/다른 파트너 1·3일 이력, 사람의 현재 기본 역할을 알려주는 oracle, 고정 첫 선택 세 가지, 같은 파트너 3일 이력에서 평가 대화를 끈 조건이다.
+물리 지표와 함께 대화 턴을 비교한다. 첫날은 두 파트너가 동일하게 행동할 수 있는 독립 과제다.
+
+GPU 없는 프로토콜 확인은 다음 명령으로 실행한다.
+
+```bash
+python -m unittest discover -s table_partner/tests -p test_partner_dialog.py
+python -m table_partner.run_dialog --backend symbolic --policy reference --output outputs/dialog-check
+```
+
+먼저 Habitat에서 메시지 전달만 확인하려면 다음 두 에피소드를 실행한다. 두 방향의 수신 횟수와 실제로 성공한 양쪽의 스킬 큐가 요청에 따라 달라졌는지를 검사한다.
+
+```bash
+lab-run --new --spare --gpus 1 --cpus 8 --mem 64G -- .venv/bin/python -m table_partner.run_dialog --check-delivery --output outputs/dialog-delivery-17
+```
