@@ -103,7 +103,8 @@ class World:
                     continue
                 dish = self.objects[name]
                 if not self.native:
-                    pos = self.places[dish.location]
+                    # Place begins with the object already held after Pick and Navigate.
+                    pos = self.positions[agent] if skill == "Place" else self.places[dish.location]
                     cost += abs(pos - self.positions[agent]) + 1
                     if dest:
                         cost += abs(pos - self.places[dest]) + 1

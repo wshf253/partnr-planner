@@ -2,15 +2,25 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 py=${PYTHON:-.venv/bin/python}
+module=table_partner.run_dialog
+prefix=partner-dialog
+needs_server=true
+if [[ ${PARTNR_DIALOG_EXPERIMENT:-} == ask_or_act ]]; then
+    module=table_partner.run_ask_or_act
+    prefix=ask-or-act
+    for arg in "$@"; do
+        if [[ "$arg" == --forced-only ]]; then needs_server=false; fi
+    done
+fi
 IFS=, read -ra devices <<< "${CUDA_VISIBLE_DEVICES:?Run inside a GPU allocation}"
-if [[ -z ${devices[1]:-} && -z ${QWEN_BASE_URL:-} ]]; then
+if "$needs_server" && [[ -z ${devices[1]:-} && -z ${QWEN_BASE_URL:-} ]]; then
     echo 'Local serving requires separate Qwen and Habitat GPUs' >&2
     exit 2
 fi
 mkdir -p outputs
-run=$(mktemp -d outputs/partner-dialog-XXXXXX)
+run=$(mktemp -d "outputs/${prefix}-XXXXXX")
 echo "Results: $run"
-if [[ -z ${QWEN_BASE_URL:-} ]]; then
+if "$needs_server" && [[ -z ${QWEN_BASE_URL:-} ]]; then
     export PATH="${LLM_SERVE_ENV:-$HOME/work/llm-serving/.venv-qwen35}/bin:$PATH"
     export QWEN_HOST=127.0.0.1
     QWEN_PORT=$("$py" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
@@ -30,5 +40,5 @@ if [[ -z ${QWEN_BASE_URL:-} ]]; then
     curl --noproxy '*' -fsS "http://127.0.0.1:$QWEN_PORT/health" >/dev/null
 fi
 export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
-CUDA_VISIBLE_DEVICES="${devices[1]:-${devices[0]}}" "$py" -m table_partner.run_dialog \
+CUDA_VISIBLE_DEVICES="${devices[1]:-${devices[0]}}" "$py" -m "$module" \
     --seed "${SEED:-17}" --output "$run" "$@"

@@ -174,3 +174,16 @@ python -m table_partner.run_dialog --backend symbolic --policy reference --outpu
 ```bash
 lab-run --new --spare --gpus 1 --cpus 8 --mem 64G -- .venv/bin/python -m table_partner.run_dialog --check-delivery --output outputs/dialog-delivery-17
 ```
+
+### 한 번 물어보고 기다릴지, 먼저 시작할지
+
+```bash
+lab-run --new --spare --gpus 2 --cpus 16 --mem 100G -- bash scripts/run_ask_or_act.sh
+```
+
+새 데이터셋에는 사람 전용 준비 접시가 한 개 더 있다. 짧은 조건은 사람이 주방에서 접시를 들고 내려놓기만 하면 되고, 긴 조건은 같은 접시를 옆방에서 가져오는 일부터 남아 있다. 같은 배치를 두 조건 모두에서 평가한다. 준비 과정에서 이미 진행한 동작은 측정 전에 실행한다.
+직접 역할을 선택하면 로봇은 즉시 작업을 시작한다. 사람이 같은 역할을 택하면 원래 물건이 있던 곳에 간 뒤 다른 역할을 맡는 고정 정책을 사용한다. 질문하면 사람이 준비 접시를 실제로 놓을 때까지 로봇이 기다린다. 답은 한 번 전달되며 두 에이전트는 합의한 역할을 수행한다.
+
+6개 경험 에피소드에서는 양쪽 파트너에게 같은 질문을 한다. 첫날은 두 파트너의 답이 같고 이후에는 역할이 갈린다. 평가에는 2개 손님상 배치 × 2개 준비 상태 × 2명 × 8조건이 있다. 세 강제 행동과 Qwen의 무이력 및 같은/다른 파트너 1·3일 이력을 각각 새로 실행한다. `steps`는 결정 이후 팀 완료 스텝, `wait_steps`는 답을 기다린 물리 스텝이다. 질문 없이 진행한 실행의 대기는 0이다. `summary.json`은 전체 성공 수와 모든 조건이 성공한 공통 사례의 질문율, 평균 대기·완료 시간, 세 강제 행동 중 가장 빠른 선택 대비 추가 스텝을 담는다. `forced_costs`에서 배치·준비 상태·파트너별로 세 행동을 비교할 수 있다.
+
+강제 행동 24회만 먼저 확인하려면 위 명령에서 GPU를 한 장으로 줄이고 스크립트 끝에 `--forced-only`를 붙인다. 본 실험에 같은 배치를 쓰려면 `--dataset outputs/<강제실행폴더>/episodes.json.gz`를 전달한다. 다른 시드는 `env SEED=18 bash scripts/run_ask_or_act.sh`처럼 지정한다.
