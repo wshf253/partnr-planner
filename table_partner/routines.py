@@ -59,6 +59,7 @@ class World:
         self.native, self.day, self.routine = native, day, routine
         self.steps = 0
         self.trace = []
+        self.busy = {0: 0, 1: 0}
         self.positions = {0: 2, 1: 0}
         self.places = {KITCHEN: 0, DINING: 8, SIDE: 11, "faucet": 1}
         if routine.name == "routes":
@@ -90,7 +91,9 @@ class World:
                     q.append((skill, arg, None))
                 if q:
                     queues[agent] = q
-            n.run_queues(queues, retry_clean_at_faucet=self.routine.name == "robot_first")
+            busy = n.run_queues(queues, retry_clean_at_faucet=self.routine.name == "robot_first")
+            for agent, steps in busy.items():
+                self.busy[agent] += steps
             self.steps = n.steps
         costs = []
         for agent, actions in tasks.items():
@@ -118,6 +121,8 @@ class World:
                     if skill == "Clean":
                         dish.clean = True
             costs.append(cost)
+            if not self.native:
+                self.busy[agent] += cost
         if not self.native:
             self.steps += max(costs)
         self.trace.append({"actions": tasks, "end": self.steps})

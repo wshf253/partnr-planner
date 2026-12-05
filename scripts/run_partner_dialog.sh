@@ -5,6 +5,10 @@ py=${PYTHON:-.venv/bin/python}
 module=table_partner.run_dialog
 prefix=partner-dialog
 needs_server=true
+if [[ ${PARTNR_DIALOG_EXPERIMENT:-} == two_rooms ]]; then
+    module=table_partner.run_two_rooms
+    prefix=two-rooms
+fi
 if [[ ${PARTNR_DIALOG_EXPERIMENT:-} == ask_or_act ]]; then
     module=table_partner.run_ask_or_act
     prefix=ask-or-act
@@ -40,5 +44,34 @@ if "$needs_server" && [[ -z ${QWEN_BASE_URL:-} ]]; then
     curl --noproxy '*' -fsS "http://127.0.0.1:$QWEN_PORT/health" >/dev/null
 fi
 export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
+if [[ "$module" == table_partner.run_two_rooms ]]; then
+    workers=("${devices[@]}")
+    if [[ -n ${server:-} ]]; then workers=("${devices[@]:1}"); fi
+    read -ra seeds <<< "${SEEDS:-17 18 19}"
+    pids=()
+    runs=()
+    stop_workers() {
+        for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+        if [[ -n ${server:-} ]]; then kill "$server" 2>/dev/null || true; fi
+        wait || true
+    }
+    trap stop_workers EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    status=0
+    for i in "${!seeds[@]}"; do
+        seed=${seeds[i]}
+        slot=$((i % ${#workers[@]}))
+        if [[ -n ${pids[slot]:-} ]]; then wait "${pids[slot]}" || status=1; fi
+        runs+=("$run/seed-$seed")
+        CUDA_VISIBLE_DEVICES="${workers[slot]}" "$py" -m "$module" --seed "$seed" \
+            --output "$run/seed-$seed" "$@" >"$run/$seed.log" 2>&1 &
+        pids[slot]=$!
+    done
+    for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+    pids=()
+    "$py" -m table_partner.summarize_two_rooms "${runs[@]}" >"$run/summary.json"
+    exit "$status"
+fi
 CUDA_VISIBLE_DEVICES="${devices[1]:-${devices[0]}}" "$py" -m "$module" \
     --seed "${SEED:-17}" --output "$run" "$@"

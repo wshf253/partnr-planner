@@ -82,11 +82,14 @@ def generate(path, days, seed, day_factory=make_day, protocol=None):
     generator = initialize_generator(dict(default_gen_config), default_metadata_dict)
     roles = {name: name for name in (DINING, KITCHEN, SIDE)}
     scene, faucet = SCENE, None
-    if protocol:
+    staged_layout = getattr(protocol, "layout", None)
+    if protocol and not staged_layout:
         scene, roles, faucet = choose_water_scene(generator, Path(default_gen_config["scene_dataset"]).parent, protocol.name in ("routes", "robot_first", "partner_dialog", "ask_or_act"))
     episodes = []
     for index in range(days):
         day = day_factory(index, seed)
+        if staged_layout:
+            scene, roles, layout_info = staged_layout(generator, Path(default_gen_config["scene_dataset"]).parent, index, seed)
         proposal = dict(
             scene_id=scene, episode_id=str(index),
             instruction="Set all plates and clean cups on the dining table, washing dirty cups first. "
@@ -122,7 +125,11 @@ def generate(path, days, seed, day_factory=make_day, protocol=None):
         ep.info["table_partner"] = dict(day=asdict(day), objects=handles, tables=tables)
         if protocol:
             ep.info["table_partner"]["protocol"] = protocol.name
-            ep.info["table_partner"]["faucet_handle"] = furniture[faucet]
+            if faucet:
+                ep.info["table_partner"]["faucet_handle"] = furniture[faucet]
+            if staged_layout:
+                ep.info["table_partner"]["layout"] = layout_info
+                tables.update({role: furniture[name] for role, name in roles.items()})
             goals = []
             for d in day.dishes:
                 obj = {"object_handles": [handles[d.name]]}
@@ -260,6 +267,7 @@ class HabitatSession:
     def run_queues(self, queues, *, retry_clean_at_faucet=False):
         # Each agent advances its own skill queue when that skill returns.
         # The other agent may still be navigating.
+        busy = {0: 0, 1: 0}
         for _ in range(6000):
             actions = {agent: q[0] for agent, q in queues.items() if q}
             if not actions:
@@ -282,12 +290,15 @@ class HabitatSession:
                 obs, _, done, _ = self.env.step(low)
                 self.obs = self.env.parse_observations(obs)
                 self.steps += 1
+                for agent in actions:
+                    busy[agent] += 1
                 if done:
                     raise RuntimeError(f"Habitat episode ended at step {self.steps}")
             elif not any(responses.values()):
                 raise RuntimeError("PARTNR skills returned no action and no response")
         else:
             raise RuntimeError("Concurrent assignment exceeded its skill budget")
+        return busy
 
     def verify_ready(self, day):
         for dish in day.dishes:
