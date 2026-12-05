@@ -187,3 +187,32 @@ lab-run --new --spare --gpus 2 --cpus 16 --mem 100G -- bash scripts/run_ask_or_a
 6개 경험 에피소드에서는 양쪽 파트너에게 같은 질문을 한다. 첫날은 두 파트너의 답이 같고 이후에는 역할이 갈린다. 평가에는 2개 손님상 배치 × 2개 준비 상태 × 2명 × 8조건이 있다. 세 강제 행동과 Qwen의 무이력 및 같은/다른 파트너 1·3일 이력을 각각 새로 실행한다. `steps`는 결정 이후 팀 완료 스텝, `wait_steps`는 답을 기다린 물리 스텝이다. 질문 없이 진행한 실행의 대기는 0이다. `summary.json`은 전체 성공 수와 모든 조건이 성공한 공통 사례의 질문율, 평균 대기·완료 시간, 세 강제 행동 중 가장 빠른 선택 대비 추가 스텝을 담는다. `forced_costs`에서 배치·준비 상태·파트너별로 세 행동을 비교할 수 있다.
 
 강제 행동 24회만 먼저 확인하려면 위 명령에서 GPU를 한 장으로 줄이고 스크립트 끝에 `--forced-only`를 붙인다. 본 실험에 같은 배치를 쓰려면 `--dataset outputs/<강제실행폴더>/episodes.json.gz`를 전달한다. 다른 시드는 `env SEED=18 bash scripts/run_ask_or_act.sh`처럼 지정한다.
+
+### Two-room partner transfer
+
+Launch the two scenarios independently. A calibration worker per GPU tests three first decisions at the same physical decision point with a common reference continuation. Each seed evaluates both partners on two held-out layouts (12 episodes). The top-level summary lists tied fastest openings as well as strict partner-dependent reversals. A layout family passes the pilot screen only when the two partners have disjoint fastest choices, the direction repeats across all calibration seeds, and at least two distinct starting arrangements were measured.
+
+```bash
+lab-run --new --spare --gpus 3 --cpus 24 --mem 110G -- bash scripts/run_two_rooms.sh delivery --forced-only
+lab-run --new --spare --gpus 3 --cpus 24 --mem 110G -- bash scripts/run_two_rooms.sh search --forced-only
+```
+
+To run Qwen on the retained delivery families, use the delivery calibration directory printed by the first command. For search, use the search scenario and its own calibration report.
+
+```bash
+lab-run --new --spare --gpus 3 --cpus 24 --mem 110G -- env SEEDS="20 21 22" \
+  bash scripts/run_two_rooms.sh delivery --calibration outputs/<delivery-calibration-run>/summary.json
+```
+
+GPU 0 serves Qwen3.8-27B at the existing lab checkpoint with 90% memory utilization. Remaining GPUs run independent Habitat seeds. With an external QWEN_BASE_URL all GPUs can run Habitat. Omit --calibration for an unscreened diagnostic run. With the flag, a failed screen stops transfer and the calibration seeds are excluded. SEEDS defaults to 17 18 19. Per-seed episodes.jsonl retains unsuccessful runs, scene/surface names and distances, starting poses, observations given to the planner, current-episode decisions, communications, physical action queues and time. The aggregate summary includes success counts, timed-out/error counts, missed goals, paired time deltas with coverage, human turns, word counts, duplicate trips, and idle simulator steps (no active skill in that agent's queue).
+
+Delivery experience starts with a close kitchen-to-dining route, then a distant single item and a distant batch. People stage cups at a kitchen counter (a placeable kitchen table is the fallback). Books go to the living room. Transfer puts books and board games away in a bedroom and a work/play room. The asset is a board game, not individually simulated pieces. Routes are ranked by surface-center Euclidean distance; costs use actual skills. In the first allocation of a transfer episode a private seeded draw can change a person's intention. A truthful answer resolves it; a proposed reassignment is accepted. In a batch a sourcing partner can stage the next item during the current delivery. When both approach the same job, the robot keeps it and the person changes jobs. Search randomizes target placement between two surfaces; the person looks at one and helps return other items. Reports of incidental sightings occur with probability 0.8 or 0.2 depending on the partner; both report blockers. Room observations use an explicit surface-inspection model, not image recognition. Agent inputs omit remote object positions.
+
+Experience is saved per partner after three days. Each primary transfer cell starts fresh and receives no other evaluation episode. The two partners take the held-out layouts in opposite orders. Raw memory uses at most six observations; rule conditions use context-specific outcomes and counts with the same 2048-character serialized memory ceiling. Fixed rules use early encounters; frozen rules use the complete experience record, and updated rules also incorporate evidence as the current episode unfolds. Generic rules pool both people and use coordination principles adapted from [LLawCo](https://github.com/wshf253/llawco/blob/0f08a418295840829b9e5aa012ab562912298363/LLawCo_partnr/llm_align/prompt/principles.json); the model weights are fixed. Fresh, swapped and oracle conditions share the same actions. The first-question baseline asks once at the opening and uses the same planner for the rest of the task. A new individual of the same policy type uses an independent private draw; compare old-partner memory against a fresh agent on that same new individual. Generic and oracle trials do not expose the individual random draw. A full unscreened run uses six experience and 56 evaluation episodes per seed.
+
+Fast protocol checks:
+
+```bash
+python -m unittest discover -s table_partner/tests
+python -m table_partner.run_two_rooms --backend symbolic --scenario delivery --policy reference --output outputs/test-two-rooms
+```
