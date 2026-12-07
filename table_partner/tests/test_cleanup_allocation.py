@@ -29,6 +29,27 @@ class CleanupAllocationTests(unittest.TestCase):
                 self.assertGreater(row["concurrent_steps"], 0)
                 self.assertLessEqual(row["concurrent_steps"], row["completion_steps"])
 
+    def test_parallel_clean_recovery_has_a_budget_per_cup(self):
+        from collections import deque
+        from unittest.mock import Mock
+        from table_partner.native import HabitatSession
+        session = HabitatSession.__new__(HabitatSession)
+        session.steps, session.obs, session.faucet = 0, {}, "sink"
+        session.clean_retries = []
+        session.env = Mock()
+        session.env.step.return_value = ({}, 0, False, {})
+        session.skills = Mock()
+        def step(actions, obs):
+            skill, cup, _ = actions[1]
+            attempts = sum(r["cup"] == cup for r in session.clean_retries)
+            ok = skill != "Clean" or (cup == "first" and attempts == 1)
+            return {1: 1}, {1: "Successful execution!" if ok else "Agent too far from object to clean: Distance None"}
+        session.skills.process_high_level_actions.side_effect = step
+        queue = deque([("Clean", "first", None), ("Clean", "second", None)])
+        with self.assertRaisesRegex(RuntimeError, "Distance None"):
+            session.run_queues({1: queue}, retry_clean_at_faucet=True, recover_staged_cups=True)
+        self.assertEqual([r["cup"] for r in session.clean_retries], ["first"] + ["second"]*3)
+
     def test_native_wait_only_blocks_consumer(self):
         from collections import deque
         from unittest.mock import Mock

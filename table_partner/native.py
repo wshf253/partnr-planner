@@ -271,7 +271,7 @@ class HabitatSession:
         for dish in jobs.values():
             self.check_placement(dish, target, True)
 
-    def run_queues(self, queues, *, retry_clean_at_faucet=False):
+    def run_queues(self, queues, *, retry_clean_at_faucet=False, recover_staged_cups=False):
         # Each agent advances its own skill queue when that skill returns.
         # The other agent may still be navigating.
         busy = {0: 0, 1: 0}
@@ -295,11 +295,22 @@ class HabitatSession:
                         reach_failure = ("Agent too far from object to clean" in response
                                          or "agent is not near faucet" in response)
                         if (retry_clean_at_faucet and agent == 1 and actions[agent][0] == "Clean"
-                                and reach_failure and not self.clean_retries):
-                            # Keep the original Clean queued, including its reach checks.
-                            self.clean_retries.append(dict(step=self.steps, error=response.strip()))
-                            queues[agent].appendleft(("Navigate", self.faucet, None))
-                            continue
+                                and reach_failure):
+                            cup = actions[agent][1]
+                            attempts = sum(r.get("cup") == cup for r in self.clean_retries)
+                            recovery = []
+                            if not self.clean_retries or (recover_staged_cups and attempts == 0):
+                                recovery = [("Navigate", self.faucet, None)]
+                            elif recover_staged_cups and attempts == 1:
+                                recovery = [("Navigate", cup, None)]
+                            elif recover_staged_cups and attempts == 2:
+                                recovery = [("Rearrange", f"{cup},on,{self.faucet},none,none", None),
+                                            ("Navigate", cup, None)]
+                            if recovery:
+                                self.clean_retries.append(dict(step=self.steps, cup=cup,
+                                                               error=response.strip(), actions=recovery))
+                                queues[agent].extendleft(reversed(recovery))
+                                continue
                         raise RuntimeError(f"step {self.steps}, agent {agent}, {actions[agent]}: {response}")
                     queues[agent].popleft()
             if low:

@@ -91,7 +91,8 @@ class World:
                     q.append((skill, arg, None))
                 if q:
                     queues[agent] = q
-            busy = n.run_queues(queues, retry_clean_at_faucet=self.routine.name in ("robot_first", "cleanup_allocation", "parallel_cleanup"))
+            busy = n.run_queues(queues, retry_clean_at_faucet=self.routine.name in ("robot_first", "cleanup_allocation", "parallel_cleanup"),
+                                recover_staged_cups=self.routine.name == "parallel_cleanup")
             for agent, steps in busy.items():
                 self.busy[agent] += steps
             self.steps = n.steps

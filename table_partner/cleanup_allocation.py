@@ -229,6 +229,7 @@ def execute_trial(row, dataset, memory, first, expected_start):
             finally:
                 if native:
                     native.step_observer = None
+                    row["clean_retries"] = native.clean_retries
     except Exception as exc:
         row.update(success=False, error=str(exc))
     return row
