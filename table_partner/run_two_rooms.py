@@ -122,14 +122,8 @@ def choose(policy, scenario, view, choices, knowledge):
     return "ask"
 
 
-def run(args):
+def evaluation_order(args):
     scenario, seed = args.scenario, args.seed
-    profiles = PROFILES[scenario]
-    routine = TwoRooms(scenario)
-    args.output.mkdir(parents=True, exist_ok=True)
-    dataset = args.dataset or args.output / "episodes.json.gz"
-    rows, starts, views = [], {}, {}
-    histories = {p: [] for p in profiles}
     order = [3, 4] if seed % 2 else [4, 3]
     if args.calibration:
         if args.forced_only:
@@ -147,8 +141,20 @@ def run(args):
         ]
         if not order:
             raise ValueError(
-                "No task family passed this calibration; revise the layouts"
+                f"No {scenario} task family passed calibration in {args.calibration}; no transfer episodes scheduled"
             )
+    return order
+
+
+def run(args):
+    scenario, seed = args.scenario, args.seed
+    order = evaluation_order(args)
+    profiles = PROFILES[scenario]
+    routine = TwoRooms(scenario)
+    args.output.mkdir(parents=True, exist_ok=True)
+    dataset = args.dataset or args.output / "episodes.json.gz"
+    rows, starts, views = [], {}, {}
+    histories = {p: [] for p in profiles}
     with (args.output / "episodes.jsonl").open("x") as log:
         if args.backend == "habitat" and not args.dataset:
             generate(dataset, 5, seed, routine.day, routine)
@@ -447,7 +453,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", choices=PROFILES, required=True)
     parser.add_argument("--seed", type=int, default=17)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--check-calibration", action="store_true")
     parser.add_argument("--dataset", type=Path)
     parser.add_argument(
         "--calibration",
@@ -457,4 +464,13 @@ if __name__ == "__main__":
     parser.add_argument("--backend", choices=("habitat", "symbolic"), default="habitat")
     parser.add_argument("--policy", choices=("reference", "qwen"), default="qwen")
     parser.add_argument("--forced-only", action="store_true")
-    run(parser.parse_args())
+    args = parser.parse_args()
+    if args.check_calibration:
+        try:
+            evaluation_order(args)
+        except (OSError, ValueError, KeyError) as exc:
+            parser.exit(2, f"{exc}\n")
+    elif args.output is None:
+        parser.error("--output is required for a run")
+    else:
+        run(args)

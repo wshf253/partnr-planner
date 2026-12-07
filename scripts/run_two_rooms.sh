@@ -9,11 +9,14 @@ IFS=, read -ra devices <<< "${CUDA_VISIBLE_DEVICES:?Run inside a GPU allocation}
 read -ra seeds <<< "${SEEDS:-17 18 19}"
 forced=false
 for arg in "$@"; do [[ "$arg" != --forced-only ]] || forced=true; done
+py=${PYTHON:-.venv/bin/python}
+for seed in "${seeds[@]}"; do
+    "$py" -m table_partner.run_two_rooms --scenario "$scenario" --seed "$seed" --check-calibration "$@"
+done
 if ! "$forced"; then
     export PARTNR_DIALOG_EXPERIMENT=two_rooms
     exec bash scripts/run_partner_dialog.sh --scenario "$scenario" "$@"
 fi
-py=${PYTHON:-.venv/bin/python}
 mkdir -p outputs
 root=$(mktemp -d "outputs/two-rooms-$scenario-calibration-XXXXXX")
 echo "Results: $root"
@@ -33,5 +36,14 @@ for i in "${!seeds[@]}"; do
 done
 for pid in "${pids[@]}"; do wait "$pid" || status=1; done
 pids=()
-"$py" -m table_partner.summarize_two_rooms "${runs[@]}" >"$root/summary.json"
+for dir in "${runs[@]}"; do
+    if [[ ! -s "$dir/summary.json" || ! -s "$dir/episodes.jsonl" ]]; then
+        seed=${dir##*/seed-}
+        echo "Seed $seed did not complete. See $root/$seed.log" >&2
+        tail -n 12 "$root/$seed.log" >&2
+        exit 1
+    fi
+done
+"$py" -m table_partner.summarize_two_rooms "${runs[@]}" >"$root/summary.json.tmp"
+mv "$root/summary.json.tmp" "$root/summary.json"
 exit "$status"

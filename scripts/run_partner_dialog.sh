@@ -70,7 +70,16 @@ if [[ "$module" == table_partner.run_two_rooms ]]; then
     done
     for pid in "${pids[@]}"; do wait "$pid" || status=1; done
     pids=()
-    "$py" -m table_partner.summarize_two_rooms "${runs[@]}" >"$run/summary.json"
+    for dir in "${runs[@]}"; do
+        if [[ ! -s "$dir/summary.json" || ! -s "$dir/episodes.jsonl" ]]; then
+            seed=${dir##*/seed-}
+            echo "Seed $seed did not complete. See $run/$seed.log" >&2
+            tail -n 12 "$run/$seed.log" >&2
+            exit 1
+        fi
+    done
+    "$py" -m table_partner.summarize_two_rooms "${runs[@]}" >"$run/summary.json.tmp"
+    mv "$run/summary.json.tmp" "$run/summary.json"
     exit "$status"
 fi
 CUDA_VISIBLE_DEVICES="${devices[1]:-${devices[0]}}" "$py" -m "$module" \
