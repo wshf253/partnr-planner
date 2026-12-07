@@ -243,3 +243,35 @@ saved means the own-history condition finished sooner on jointly successful
 episodes. Check successes and pair counts alongside the means. Individual
 observations, actions, messages, wait steps, skill queues and errors are in
 each seed's episodes.jsonl.
+
+### Robot-first cleanup allocation
+
+Run forced actions before the Qwen comparison. Use the same seeds for both
+commands. Replace FORCED_DIR with the directory printed by the first launcher.
+
+```bash
+lab-run --new --spare --gpus 3 --cpus 24 --mem 110G -- bash scripts/run_cleanup_allocation.sh forced
+lab-run --new --spare --gpus 3 --cpus 24 --mem 110G -- bash scripts/run_cleanup_allocation.sh qwen FORCED_DIR
+```
+
+Seeds default to 31, 32 and 33. Each dataset contains four experience days and
+four held-out evaluation days. The person cleans a first cup while the robot
+commits to staging a second cup or collecting a plate. Only staging can trigger
+the person's switch to plates. All policies share the same downstream cleanup.
+The recorded time starts after setup and includes the opening and both agents'
+remaining work. Physical success requires clean cups and all dishes put away.
+
+The forced run measures all four partner/action combinations per evaluation
+layout. In summary.json, mean_partner_value_steps compares the best common
+opening *for each layout* with choosing separately for each partner. Layouts
+with zero gain count. Missing costs are shown explicitly and excluded from
+the mean. The Qwen run reuses that dataset, collects two examples of each
+opening per partner, then replays none/own/swapped histories on matched
+starts. A first-person sighting means the person held the task cup or plate
+within three metres in the same semantic room. This is a room-and-distance
+observation model. The symbolic backend does not simulate grasps or sightings.
+
+Inspect successes, fastest / decisive, ties and paired mean_steps_saved in
+summary.json. A positive own_vs_swapped value favors the matching history.
+Per-seed episodes.jsonl includes the decision context, exact history, action,
+sightings, trace and errors. Evaluation days are never added to history.

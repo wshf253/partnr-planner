@@ -10,6 +10,14 @@ if [[ ${PARTNR_DIALOG_EXPERIMENT:-} == two_rooms ]]; then
     prefix=two-rooms
 fi
 summarizer=table_partner.summarize_two_rooms
+if [[ ${PARTNR_DIALOG_EXPERIMENT:-} == cleanup_allocation ]]; then
+    module=table_partner.cleanup_allocation
+    prefix=cleanup-allocation
+    summarizer=$module
+    for arg in "$@"; do
+        if [[ "$arg" == --forced-only ]]; then needs_server=false; fi
+    done
+fi
 if [[ ${PARTNR_DIALOG_EXPERIMENT:-} == cup_search ]]; then
     module=table_partner.cup_search
     prefix=cup-search
@@ -50,7 +58,7 @@ if "$needs_server" && [[ -z ${QWEN_BASE_URL:-} ]]; then
     curl --noproxy '*' -fsS "http://127.0.0.1:$QWEN_PORT/health" >/dev/null
 fi
 export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
-if [[ "$module" == table_partner.run_two_rooms || "$module" == table_partner.cup_search ]]; then
+if [[ "$module" == table_partner.run_two_rooms || "$module" == table_partner.cleanup_allocation || "$module" == table_partner.cup_search ]]; then
     workers=("${devices[@]}")
     if [[ -n ${server:-} ]]; then workers=("${devices[@]:1}"); fi
     read -ra seeds <<< "${SEEDS:-17 18 19}"

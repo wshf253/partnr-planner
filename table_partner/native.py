@@ -8,9 +8,12 @@ import random
 from .scenario import Day, Dish, DINING, KITCHEN, SIDE, SCENE, make_day
 
 
-def select_surfaces(regions, surfaces, faucets, separate_rooms=False):
+def select_surfaces(regions, surfaces, faucets, separate_rooms=False, kitchen_sink=False):
     """Bind the three logical table roles and a distinct faucet to usable surfaces."""
     for faucet in sorted(faucets & surfaces):
+        if kitchen_sink and not any(room.startswith("kitchen_") and faucet in names
+                                    for room, names in regions.items()):
+            continue
         def candidates(prefixes):
             return sorted({name for room, names in regions.items()
                            if room.startswith(prefixes) for name in names
@@ -28,7 +31,7 @@ def select_surfaces(regions, surfaces, faucets, separate_rooms=False):
     return None
 
 
-def choose_water_scene(generator, root, separate_rooms=False):
+def choose_water_scene(generator, root, separate_rooms=False, kitchen_sink=False):
     from habitat_llm.utils.sim import get_faucet_points, get_receptacle_dict
 
     suffix = ".scene_instance.json"
@@ -41,7 +44,7 @@ def choose_water_scene(generator, root, separate_rooms=False):
                     if holders.get(handle, {}).get("on")}
         faucets = {meta.recobj_handle_to_semname[h] for h, pts in get_faucet_points(sim).items()
                    if pts and h in meta.recobj_handle_to_semname}
-        selection = select_surfaces(meta.get_region_rec_contents(sim), surfaces, faucets, separate_rooms)
+        selection = select_surfaces(meta.get_region_rec_contents(sim), surfaces, faucets, separate_rooms, kitchen_sink)
         if selection:
             roles, faucet = selection
             print(f"Using water source {faucet} in scene {scene}; surfaces {roles}", flush=True)
@@ -84,7 +87,8 @@ def generate(path, days, seed, day_factory=make_day, protocol=None):
     scene, faucet = SCENE, None
     staged_layout = getattr(protocol, "layout", None)
     if protocol and not staged_layout:
-        scene, roles, faucet = choose_water_scene(generator, Path(default_gen_config["scene_dataset"]).parent, protocol.name in ("routes", "robot_first", "partner_dialog", "ask_or_act"))
+        scene, roles, faucet = choose_water_scene(generator, Path(default_gen_config["scene_dataset"]).parent, protocol.name in ("routes", "robot_first", "partner_dialog", "ask_or_act", "cleanup_allocation"),
+                                                  kitchen_sink=protocol.name == "cleanup_allocation")
     episodes = []
     for index in range(days):
         day = day_factory(index, seed)
@@ -174,6 +178,8 @@ def generate(path, days, seed, day_factory=make_day, protocol=None):
 
 
 class HabitatSession:
+    step_observer = None
+
     def __init__(self, path, seed):
         from habitat_llm.agent.env import (
             CollaborationDatasetV0, EnvironmentInterface, register_actions, register_measures,
@@ -231,6 +237,7 @@ class HabitatSession:
         self.obs = self.env.get_observations()
         self.steps = 0
         self.clean_retries = []
+        self.step_observer = None
         for d in day.dishes:
             self.check_placement(d, d.location, d.clean)
         return day
@@ -290,6 +297,8 @@ class HabitatSession:
                 obs, _, done, _ = self.env.step(low)
                 self.obs = self.env.parse_observations(obs)
                 self.steps += 1
+                if self.step_observer is not None:
+                    self.step_observer()
                 for agent in actions:
                     busy[agent] += 1
                 if done:
