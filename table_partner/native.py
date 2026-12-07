@@ -87,8 +87,8 @@ def generate(path, days, seed, day_factory=make_day, protocol=None):
     scene, faucet = SCENE, None
     staged_layout = getattr(protocol, "layout", None)
     if protocol and not staged_layout:
-        scene, roles, faucet = choose_water_scene(generator, Path(default_gen_config["scene_dataset"]).parent, protocol.name in ("routes", "robot_first", "partner_dialog", "ask_or_act", "cleanup_allocation"),
-                                                  kitchen_sink=protocol.name == "cleanup_allocation")
+        scene, roles, faucet = choose_water_scene(generator, Path(default_gen_config["scene_dataset"]).parent, protocol.name in ("routes", "robot_first", "partner_dialog", "ask_or_act", "cleanup_allocation", "parallel_cleanup"),
+                                                  kitchen_sink=protocol.name in ("cleanup_allocation", "parallel_cleanup"))
     episodes = []
     for index in range(days):
         day = day_factory(index, seed)
@@ -275,8 +275,17 @@ class HabitatSession:
         # Each agent advances its own skill queue when that skill returns.
         # The other agent may still be navigating.
         busy = {0: 0, 1: 0}
+        handed_off = set()
         for _ in range(6000):
-            actions = {agent: q[0] for agent, q in queues.items() if q}
+            for q in queues.values():
+                if q and q[0][0] == "Handoff":
+                    handed_off.add(q.popleft()[1])
+            for q in queues.values():
+                if q and q[0][0] == "AwaitHandoff" and q[0][1] in handed_off:
+                    q.popleft()
+            actions = {agent: q[0] for agent, q in queues.items() if q and q[0][0] != "AwaitHandoff"}
+            if not actions and any(queues.values()):
+                raise RuntimeError("Missing producer for a queued handoff")
             if not actions:
                 break
             low, responses = self.skills.process_high_level_actions(actions, self.obs)

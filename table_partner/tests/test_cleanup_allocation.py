@@ -18,6 +18,38 @@ class CleanupAllocationTests(unittest.TestCase):
         request["expected_start"] = {}
         self.assertIn("Unmatched poses", isolated_trial(request)["error"])
 
+    def test_parallel_batch_completion(self):
+        from table_partner.cleanup_allocation import PARALLEL, execute_trial
+        for partner in PARTNERS:
+            for action in ACTIONS:
+                row = execute_trial(dict(protocol=PARALLEL, seed=31, day=5, backend="symbolic",
+                                         partner=partner), "", [], action, None)
+                self.assertTrue(row["success"])
+                self.assertEqual(row["observation"]["table"]["dirty_table_cups"], 2)
+                self.assertGreater(row["concurrent_steps"], 0)
+                self.assertLessEqual(row["concurrent_steps"], row["completion_steps"])
+
+    def test_native_wait_only_blocks_consumer(self):
+        from collections import deque
+        from unittest.mock import Mock
+        from table_partner.native import HabitatSession
+        session = HabitatSession.__new__(HabitatSession)
+        session.steps, session.obs = 0, {}
+        session.env = Mock()
+        session.env.step.return_value = ({}, 0, False, {})
+        session.skills = Mock()
+        calls = []
+        def step(actions, obs):
+            calls.append({a: skill[0] for a, skill in actions.items()})
+            return dict(actions), {a: "Successful execution!" for a in actions}
+        session.skills.process_high_level_actions.side_effect = step
+        def queue(*skills):
+            return deque((skill, "cup", None) for skill in skills)
+        busy = session.run_queues({0: queue("Navigate", "Rearrange", "Handoff", "Navigate"),
+                                   1: queue("AwaitHandoff", "Clean")})
+        self.assertEqual(calls, [{0: "Navigate"}, {0: "Rearrange"}, {0: "Navigate", 1: "Clean"}])
+        self.assertEqual(busy, {0: 3, 1: 1})
+
     def test_oracle_uses_best_common_action_per_layout(self):
         rows = []
         for day, costs in enumerate((((10, 30), (40, 20)), ((12, 12), (15, 18)))):

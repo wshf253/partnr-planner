@@ -275,3 +275,14 @@ Inspect successes, fastest / decisive, ties and paired mean_steps_saved in
 summary.json. A positive own_vs_swapped value favors the matching history.
 Per-seed episodes.jsonl includes the decision context, exact history, action,
 sightings, trace and errors. Evaluation days are never added to history.
+
+Pass `--parallel` to both cleanup allocation commands to test a sustained
+allocation. Use the parallel forced run directory for Qwen. The robot either
+supplies two dirty cups or clears two plates. The person starts with a third
+cup at the sink. A washing partner can start each supplied cup as soon as it
+is delivered. A switching partner takes the plate batch after the first cup
+arrives and then washes the supplied cups. If the robot clears plates, the
+person fetches and washes cups independently. Both policies use the same goals.
+In each layout's summary, concurrent_steps counts post-decision simulation
+steps with both agents executing a skill. Waiting for a handoff consumes
+elapsed time only while the supplier is working.
