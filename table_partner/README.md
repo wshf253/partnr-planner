@@ -216,3 +216,30 @@ Fast protocol checks:
 python -m unittest discover -s table_partner/tests
 python -m table_partner.run_two_rooms --backend symbolic --scenario delivery --policy reference --output outputs/test-two-rooms
 ```
+
+### Missing cup and partner reports
+
+Run from the repository root with the PARTNR assets installed. One GPU serves
+Qwen and the other GPUs run independent Habitat seeds.
+
+```bash
+lab-run --new --spare --gpus 3 --cpus 24 --mem 110G -- env SEEDS="20 21 22" bash scripts/run_cup_search.sh
+```
+
+Each seed has six experience days and twelve held-out days. Two thirds of
+each phase have the cup on the living-room table, the remainder in the study.
+The human picks up a plate in the living room. Table inspection is modeled
+on arrival, with no camera input to Qwen. A person who sees the cup volunteers
+its location with probability 0.8 or 0.2, depending on their persistent profile.
+Asking blocks the robot until the person physically delivers the plate.
+Searching starts immediately and automatically continues to the other table
+after an empty visit. Both objects must finish on the kitchen surface.
+
+Experience uses a fixed first search. Evaluation replays the same day with
+empty, own, and swapped raw encounter histories. Qwen sees only the current
+message list and the assigned history. The combined summary includes all
+episodes and naturally silent episodes by partner. Positive paired steps
+saved means the own-history condition finished sooner on jointly successful
+episodes. Check successes and pair counts alongside the means. Individual
+observations, actions, messages, wait steps, skill queues and errors are in
+each seed's episodes.jsonl.

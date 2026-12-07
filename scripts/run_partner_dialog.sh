@@ -9,6 +9,12 @@ if [[ ${PARTNR_DIALOG_EXPERIMENT:-} == two_rooms ]]; then
     module=table_partner.run_two_rooms
     prefix=two-rooms
 fi
+summarizer=table_partner.summarize_two_rooms
+if [[ ${PARTNR_DIALOG_EXPERIMENT:-} == cup_search ]]; then
+    module=table_partner.cup_search
+    prefix=cup-search
+    summarizer=table_partner.cup_search
+fi
 if [[ ${PARTNR_DIALOG_EXPERIMENT:-} == ask_or_act ]]; then
     module=table_partner.run_ask_or_act
     prefix=ask-or-act
@@ -44,7 +50,7 @@ if "$needs_server" && [[ -z ${QWEN_BASE_URL:-} ]]; then
     curl --noproxy '*' -fsS "http://127.0.0.1:$QWEN_PORT/health" >/dev/null
 fi
 export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
-if [[ "$module" == table_partner.run_two_rooms ]]; then
+if [[ "$module" == table_partner.run_two_rooms || "$module" == table_partner.cup_search ]]; then
     workers=("${devices[@]}")
     if [[ -n ${server:-} ]]; then workers=("${devices[@]:1}"); fi
     read -ra seeds <<< "${SEEDS:-17 18 19}"
@@ -78,7 +84,7 @@ if [[ "$module" == table_partner.run_two_rooms ]]; then
             exit 1
         fi
     done
-    "$py" -m table_partner.summarize_two_rooms "${runs[@]}" >"$run/summary.json.tmp"
+    "$py" -m "$summarizer" "${runs[@]}" >"$run/summary.json.tmp"
     mv "$run/summary.json.tmp" "$run/summary.json"
     exit "$status"
 fi

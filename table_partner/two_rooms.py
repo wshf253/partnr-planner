@@ -63,7 +63,8 @@ class TwoRooms(Routine):
         from habitat.sims.habitat_simulator.sim_utilities import get_obj_from_handle
         from habitat_llm.utils.sim import get_receptacle_dict
 
-        transfer = index >= 3
+        cup_search = self.scenario == "cup_search"
+        transfer = index >= 3 and not cup_search
         key = (seed, transfer)
         if key not in self.layouts:
             suffix = ".scene_instance.json"
@@ -81,6 +82,8 @@ class TwoRooms(Routine):
                 if transfer
                 else (("kitchen",), ("dining_room",), ("living_room",))
             )
+            if cup_search:
+                room_types = (("kitchen",), ("living_room",), ("office", "home_office", "study"))
             options = []
             for scene in scenes:
                 generator.initialize_fresh_scene(scene)
@@ -133,9 +136,9 @@ class TwoRooms(Routine):
                 raise RuntimeError(f"No scene with placeable surfaces in {room_types}")
             self.layouts[key] = sorted(options)
         options = self.layouts[key]
-        far = index in (1, 2, 4)
+        far = not cup_search and index in (1, 2, 4)
         distance, scene, surfaces, rooms = options[-1 if far else 0]
-        if index in (0, 1, 2) and options[-1][0] - options[0][0] < 0.5:
+        if not cup_search and index in (0, 1, 2) and options[-1][0] - options[0][0] < 0.5:
             raise ValueError(
                 "Insufficient short/long route variation in installed layouts"
             )
