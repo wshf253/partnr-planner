@@ -4,10 +4,20 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from table_partner.cleanup_allocation import ACTIONS, PARTNERS, observe_carry, read_rows, run, summarize
+from table_partner.cleanup_allocation import ACTIONS, PARTNERS, isolated_trial, observe_carry, read_rows, run, summarize
 
 
 class CleanupAllocationTests(unittest.TestCase):
+    def test_rollout_worker_round_trip_and_pairing(self):
+        request = dict(row=dict(seed=31, day=5, backend="symbolic", partner=PARTNERS[0]),
+                       dataset="unused", memory=[], first=ACTIONS[0], expected_start=None)
+        first = isolated_trial(request)
+        self.assertTrue(first["success"])
+        request.update(expected_start=first["start"], first=ACTIONS[1])
+        self.assertTrue(isolated_trial(request)["success"])
+        request["expected_start"] = {}
+        self.assertIn("Unmatched poses", isolated_trial(request)["error"])
+
     def test_oracle_uses_best_common_action_per_layout(self):
         rows = []
         for day, costs in enumerate((((10, 30), (40, 20)), ((12, 12), (15, 18)))):

@@ -7,6 +7,9 @@ import math
 import os
 from pathlib import Path
 import random
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 from statistics import mean
 
 from .native import HabitatSession, generate
@@ -139,6 +142,53 @@ def summarize(rows):
     return summary
 
 
+def execute_trial(row, dataset, memory, first, expected_start):
+    routine = Cleanup()
+    i = row["day"] - 1
+    partner = row["partner"]
+    try:
+        session = closing(HabitatSession(Path(dataset), row["seed"])) if row["backend"] == "habitat" else nullcontext()
+        with session as native:
+            if native and native.episodes[i].info["table_partner"]["protocol"] != routine.name:
+                raise ValueError("Wrong dataset protocol")
+            day = native.start(i) if native else routine.day(i, row["seed"])
+            if asdict(day) != asdict(routine.day(i, row["seed"])):
+                raise ValueError("Unexpected day specification")
+            world = World(day, routine, native)
+            view = setup(world)
+            state = starting_state(world)
+            if expected_start is not None and expected_start != state:
+                raise RuntimeError("Unmatched poses at decision")
+            row["start"] = state
+            obs = dict(table=view, history=list(memory))
+            row["observation"] = obs
+            if first is None:
+                row["model"] = os.getenv("QWEN_MODEL", MODEL)
+                first = choose_qwen(obs, PROMPT, ACTIONS)
+            row["action"] = first
+            row["sightings"] = []
+            try:
+                row.update(finish(world, partner, first, row["sightings"]))
+            finally:
+                if native:
+                    native.step_observer = None
+    except Exception as exc:
+        row.update(success=False, error=str(exc))
+    return row
+
+
+def isolated_trial(request):
+    # Keep native logs on the worker's stderr/stdout and exchange only JSON via file.
+    with TemporaryDirectory() as tmp:
+        result = Path(tmp) / "result.json"
+        child = subprocess.run(
+            [sys.executable, "-X", "faulthandler", "-m", "table_partner.cleanup_allocation",
+             "--worker-result", str(result)], input=json.dumps(request), text=True)
+        if child.returncode:
+            raise RuntimeError(f"Rollout child exited with status {child.returncode}")
+        return json.loads(result.read_text())
+
+
 def run(args):
     routine = Cleanup()
     out = args.output
@@ -165,38 +215,33 @@ def run(args):
         for r in rows:
             log.write(json.dumps(r)+"\n")
         if args.backend == "habitat" and args.forced_only:
-            generate(dataset, 8, args.seed, routine.day, routine)
+            print(f"Generating seed={args.seed} dataset={dataset}", flush=True)
+            subprocess.run([sys.executable, "-X", "faulthandler", "-m",
+                            "table_partner.cleanup_allocation", "--generate-dataset",
+                            str(dataset), "--seed", str(args.seed)], check=True)
 
         def trial(i, partner, phase, condition, memory, first=None):
             row = dict(seed=args.seed, day=i+1, partner=partner, phase=phase, condition=condition,
                        backend=args.backend, success=False)
-            try:
-                session = closing(HabitatSession(dataset, args.seed)) if args.backend == "habitat" else nullcontext()
-                with session as native:
-                    if native and native.episodes[i].info["table_partner"]["protocol"] != routine.name:
-                        raise ValueError("Wrong dataset protocol")
-                    day = native.start(i) if native else routine.day(i, args.seed)
-                    if asdict(day) != asdict(routine.day(i, args.seed)):
-                        raise ValueError("Unexpected day specification")
-                    world = World(day, routine, native)
-                    view = setup(world)
-                    state = starting_state(world)
-                    if starts.setdefault(i+1, state) != state:
-                        raise RuntimeError("Unmatched poses at decision")
-                    row["start"] = state
-                    obs = dict(table=view, history=list(memory))
-                    row["observation"] = obs
-                    if first is None:
-                        row["model"] = os.getenv("QWEN_MODEL", MODEL)
-                        first = choose_qwen(obs, PROMPT, ACTIONS)
-                    row["action"] = first
-                    row["sightings"] = []
-                    row.update(finish(world, partner, first, row["sightings"]))
-            except Exception as exc:
-                row.update(success=False, error=str(exc))
+            request = dict(row=row, dataset=str(dataset), memory=memory, first=first,
+                           expected_start=starts.get(i+1))
+            child_error = None
+            if args.backend == "habitat":
+                print(f"Rollout seed={args.seed} day={i+1} partner={partner} condition={condition}", flush=True)
+                try:
+                    row = isolated_trial(request)
+                except RuntimeError as exc:
+                    child_error = exc
+                    row.update(success=False, error=str(exc))
+            else:
+                row = execute_trial(**request)
+            if "start" in row:
+                starts.setdefault(i+1, row["start"])
             rows.append(row)
             log.write(json.dumps(row)+"\n")
             log.flush()
+            if child_error:
+                raise child_error
             return row
 
         if not args.forced_only:
@@ -227,11 +272,19 @@ if __name__ == "__main__":
     p.add_argument("--output", type=Path)
     p.add_argument("--seed", type=int, default=31)
     p.add_argument("--backend", choices=("habitat", "symbolic"), default="habitat")
+    p.add_argument("--worker-result", type=Path, help=argparse.SUPPRESS)
+    p.add_argument("--generate-dataset", type=Path, help=argparse.SUPPRESS)
     group = p.add_mutually_exclusive_group()
     group.add_argument("--forced-only", action="store_true")
     group.add_argument("--forced-run", type=Path)
     args = p.parse_args()
-    if args.runs:
+    if args.worker_result:
+        row = execute_trial(**json.load(sys.stdin))
+        args.worker_result.write_text(json.dumps(row))
+    elif args.generate_dataset:
+        routine = Cleanup()
+        generate(args.generate_dataset, 8, args.seed, routine.day, routine)
+    elif args.runs:
         print(json.dumps(summarize([r for path in args.runs for r in read_rows(path)]), indent=2))
     elif args.output and (args.forced_only or args.forced_run):
         run(args)
