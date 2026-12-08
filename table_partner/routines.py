@@ -59,6 +59,7 @@ class World:
         self.native, self.day, self.routine = native, day, routine
         self.steps = 0
         self.trace = []
+        self.busy = {0: 0, 1: 0}
         self.positions = {0: 2, 1: 0}
         self.places = {KITCHEN: 0, DINING: 8, SIDE: 11, "faucet": 1}
         if routine.name == "routes":
@@ -90,12 +91,26 @@ class World:
                     q.append((skill, arg, None))
                 if q:
                     queues[agent] = q
-            n.run_queues(queues, retry_clean_at_faucet=self.routine.name == "robot_first")
+            busy = n.run_queues(queues, retry_clean_at_faucet=self.routine.name in ("robot_first", "cleanup_allocation", "parallel_cleanup"),
+                                recover_staged_cups=self.routine.name == "parallel_cleanup")
+            for agent, steps in busy.items():
+                self.busy[agent] += steps
             self.steps = n.steps
         costs = []
+        # Handoff times for the batch supplier (agent 0) precede the consumer in this pass.
+        handoffs = {}
         for agent, actions in tasks.items():
             cost = 0
+            waiting = 0
             for skill, name, dest in actions:
+                if skill == "Handoff":
+                    handoffs[name] = cost
+                    continue
+                if skill == "AwaitHandoff":
+                    delay = max(0, handoffs[name] - cost)
+                    waiting += delay
+                    cost += delay
+                    continue
                 if skill == "Navigate" and name in self.places:
                     if not self.native:
                         cost += abs(self.positions[agent] - self.places[name]) + 1
@@ -118,6 +133,8 @@ class World:
                     if skill == "Clean":
                         dish.clean = True
             costs.append(cost)
+            if not self.native:
+                self.busy[agent] += cost - waiting
         if not self.native:
             self.steps += max(costs)
         self.trace.append({"actions": tasks, "end": self.steps})
