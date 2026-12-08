@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 py=${PYTHON:-.venv/bin/python}
+opts=()
+if [[ ${1:-} == --feedback ]]; then opts+=(--feedback); shift; fi
 if (( $# == 0 )); then
     # Select the latest completed Qwen parallel evaluation, excluding forced runs.
     src=$("$py" - <<'PY'
@@ -28,4 +30,4 @@ run=$(mktemp -d outputs/cleanup-prompt-replay-XXXXXX)
 echo "Inputs: $*"
 echo "Results: $run"
 source scripts/start_replay_qwen.sh
-"$py" -m table_partner.cleanup_prompt_replay --output "$run" "$@"
+"$py" -m table_partner.cleanup_prompt_replay --output "$run" "${opts[@]}" "$@"
